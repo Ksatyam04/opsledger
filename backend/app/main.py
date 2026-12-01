@@ -3,14 +3,36 @@
 import logging
 from uuid import uuid4
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
+from backend.app.access import Problem
+from backend.app import identity, inventory
 from backend.app.native import FoundationError, database_login, local_settings, probe_database
 
 
 app = FastAPI(title="OpsLedger", docs_url=None, redoc_url=None)
 logger = logging.getLogger(__name__)
+app.include_router(identity.router)
+app.include_router(inventory.router)
+
+
+@app.exception_handler(Problem)
+def api_problem(_request: Request, error: Problem):
+    return error.response()
+
+
+@app.exception_handler(RequestValidationError)
+def invalid_request(_request: Request, _error: RequestValidationError):
+    return Problem(422, "VALIDATION_FAILED", "Check the request fields and try again.").response()
+
+
+@app.exception_handler(FoundationError)
+@app.exception_handler(SQLAlchemyError)
+def database_problem(_request: Request, _error: Exception):
+    return Problem(503, "DATABASE_UNAVAILABLE", "The database operation could not be completed.").response()
 
 
 @app.get("/health/live")

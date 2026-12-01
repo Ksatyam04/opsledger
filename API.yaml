@@ -439,6 +439,15 @@
           },
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive substring search over SKU and item name.",
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            }
           }
         ]
       },

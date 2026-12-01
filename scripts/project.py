@@ -76,6 +76,14 @@ def db_check():
     return int(failed)
 
 
+def migrate_command(*, check=False):
+    from backend.app.migrations import migrate
+
+    revision = migrate(configured_logins(local_settings()), check=check)
+    print(f"Verified OpsLedger development schema at {revision}.")
+    return 0
+
+
 def serve():
     port = api_port(local_settings())
     try:
@@ -116,13 +124,16 @@ def test():
     suite = unittest.defaultTestLoader.discover(str(ROOT / "backend" / "tests"))
     if not suite.countTestCases():
         raise FoundationError("TESTS_MISSING: no backend tests were discovered")
+    suite.addTests(unittest.defaultTestLoader.discover(
+        str(ROOT / "backend" / "integration"), top_level_dir=str(ROOT),
+    ))
     return int(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
 
 
 def verify():
     checks = [
         [sys.executable, "-m", "scripts.project", command]
-        for command in ("test", "doctor", "db-check")
+        for command in ("test", "doctor", "db-check", "migrate-check")
     ]
     try:
         npm = npm_command()
@@ -151,14 +162,14 @@ def verify():
         artifact.parent.mkdir(parents=True, exist_ok=True)
         locks = ("backend/requirements.txt", "frontend/package-lock.json")
         artifact.write_text(json.dumps({
-            "gate": "O00",
+            "gate": "O01",
             "recorded_at": now.isoformat(),
             "base_commit": commit,
             "python": sys.version.split()[0],
             "dependency_lock_sha256": {path: sha256((ROOT / path).read_bytes()).hexdigest() for path in locks},
             "checks": results,
             "artifact": artifact.relative_to(ROOT).as_posix(),
-            "pending_gates": ["migrations", "product workflow and receiver", "browser journeys"],
+            "pending_gates": ["product workflow and receiver", "browser journeys"],
         }, indent=2) + "\n", encoding="utf-8")
     except OSError:
         raise FoundationError("VERIFY_REPORT_FAILED: could not write the local verification manifest") from None
@@ -168,9 +179,10 @@ def verify():
 
 COMMANDS = {
     "doctor": doctor, "db-check": db_check, "serve": serve, "smoke": smoke, "test": test, "verify": verify,
+    "migrate": migrate_command, "migrate-check": lambda: migrate_command(check=True),
 }
 PENDING = {
-    "seed": "requires the O01 identity and migration foundation",
+    "seed": "requires the O04 product workflow fixture; O01 uses isolated integration fixtures",
     "worker": "requires the O04 durable workflow",
     "receiver": "requires the O04 HMAC-authenticated inventory effect",
 }
@@ -183,6 +195,11 @@ def main(argv=None):
     if args.command in PENDING:
         print(f"COMMAND_UNAVAILABLE: {args.command} {PENDING[args.command]}", file=sys.stderr)
         return 2
+    if args.command in {"serve", "test", "verify", "migrate", "migrate-check"} and sys.prefix == sys.base_prefix:
+        relative = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+        interpreter = ROOT / ".venv" / relative
+        if interpreter.is_file() and Path(sys.executable) != interpreter:
+            return subprocess.run([str(interpreter), "-m", "scripts.project", args.command], cwd=ROOT).returncode
     try:
         return COMMANDS[args.command]()
     except FoundationError as error:

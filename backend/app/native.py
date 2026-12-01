@@ -14,7 +14,7 @@ HOST = "127.0.0.1"
 DB_PORT = 5433
 DB_NAME = "opsledger_dev"
 DATABASE_KEYS = ("DATABASE_URL", "MIGRATION_DATABASE_URL")
-SETTINGS_KEYS = (*DATABASE_KEYS, "DATABASE_NAME", "DATABASE_PORT", "BIND_HOST", "API_PORT")
+SETTINGS_KEYS = (*DATABASE_KEYS, "DATABASE_NAME", "DATABASE_PORT", "BIND_HOST", "API_PORT", "WEB_PORT")
 
 
 class FoundationError(Exception):
@@ -27,8 +27,10 @@ def local_settings():
     if path.is_file():
         try:
             lines = path.read_text(encoding="utf-8-sig").splitlines()
-        except (OSError, UnicodeError):
-            raise FoundationError("CONFIG_UNREADABLE: cannot read .env.local as UTF-8") from None
+        except OSError as error:
+            raise FoundationError(f"CONFIG_UNREADABLE: cannot read .env.local (OS error {error.errno})") from None
+        except UnicodeError:
+            raise FoundationError("CONFIG_INVALID: .env.local must use UTF-8") from None
         for line_number, line in enumerate(lines, 1):
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
