@@ -6,6 +6,8 @@ PostgreSQL operations ledger for approvals, audit trails, and reliable delivery.
 
 OpsLedger currently serves health, registration, login, tenant membership and initial inventory routes over loopback. Owners manage the team and create inventory items. Active owners, editors and viewers can list the team and inspect inventory. The TypeScript package builds the readiness client. The approval workflow, worker, receiver and browser product UI are later milestones.
 
+The backend includes database-free workflow transitions, canonical JSON hashing and bounded inventory CSV validation. Only the shared hash is wired into the API today, where membership and inventory mutations use it for idempotency receipts. The CSV validator is ready to run against a caller-supplied SKU snapshot and published workflow limits. Upload, preview persistence and confirmation enter with the import milestone.
+
 Use 64-bit Python 3.12, Node 24 LTS with npm, Git, and the PostgreSQL 17 client tools on PATH. Use the existing PostgreSQL service at `127.0.0.1:5433` with the existing `opsledger_dev` database and its separate application and migration roles.
 
 Run the setup commands from the repository root in PowerShell.
@@ -43,6 +45,14 @@ Run smoke in a second terminal while the API is running.
 | `verify` | Runs tests, native and authenticated database checks, the development migration check, and the TypeScript tests and build. Writes exit codes and lock hashes under ignored `.cache/verification/`. |
 
 `seed`, `worker`, and `receiver` exit 2 pending the product workflow milestone. Integration tests create their own inventory and accounts. The application never requires a fixture account.
+
+### Run the database-free tests
+
+```powershell
+py -3.12 -m unittest discover -s backend/tests -v
+```
+
+The suite exercises invalid workflow transitions, fixed SHA-256 vectors, and CSV validation at the 5 MiB and 1,000-record limits. The [synthetic CSV fixture](backend/tests/fixtures/README.md) reconciles to ten valid and three rejected records.
 
 ### Identity and tenant requests
 

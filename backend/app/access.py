@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict
 from starlette.responses import Response
 from typing import Annotated
 
+from backend.app.canonical import canonical_sha256
 from backend.app.db import Database, application_database, run
 from backend.app.native import HOST, api_port, local_settings
 
@@ -159,7 +160,7 @@ def idempotent(connection, request, tenant, actor, operation, payload, status, a
     if len(keys) != 1 or not re.fullmatch(r"[!-~]{8,128}", keys[0]):
         raise Problem(422, "IDEMPOTENCY_KEY_REQUIRED", "Supply an Idempotency-Key of 8 to 128 visible ASCII characters.")
     key = keys[0]
-    fingerprint = sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    fingerprint = canonical_sha256(payload)
     transaction_lock(connection, f"opsledger:idempotency:{tenant}:{actor}:{operation}:{key}")
     existing = run(connection, """
         SELECT request_hash, response_status, response_body FROM idempotency_records
