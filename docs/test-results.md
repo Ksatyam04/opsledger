@@ -1,9 +1,9 @@
 # Latest local verification
 
-Recorded 2026-12-01T14:12:03+00:00 for O02.
+Recorded 2026-12-02T09:00:37+00:00 for O03.
 Task acceptance status complete.
 
 | Check | Exit code |
 |---|---:|
-| backend-unit | 0 |
-| project-test | 0 |
+| frontend-test | 0 |
+| frontend-build | 0 |

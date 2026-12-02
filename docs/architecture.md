@@ -4,7 +4,15 @@
 
 `scripts.project` owns the local command interface. FastAPI runs on loopback. The liveness route tests the API process. The readiness route runs a bounded, read-only query through the configured PostgreSQL 17 client under the application role. Application queries use SQLAlchemy Core and psycopg. Configuration and PostgreSQL errors use safe categories in HTTP responses and command output.
 
-The frontend builds a typed readiness client shared by future browser work. Its tests use synthetic responses. Python wheels and the TypeScript compiler are locked in `backend/requirements.txt` and `frontend/package-lock.json`. Installed distributions carry their dependency license notices.
+Python wheels and the frontend dependencies are locked in `backend/requirements.txt` and `frontend/package-lock.json`. Installed distributions carry their dependency license notices.
+
+## Frontend components
+
+Vite builds `frontend/src/components.ts` and `frontend/src/health.ts` as separate ES modules with a component stylesheet. The shell takes a workspace, a role and destinations for available navigation links. The request queue takes an explicit load state, page data and cursor tokens. React Router owns filter and cursor search parameters. Request links carry the originating path and filters for return navigation. The shell closes the mobile navigation and moves focus to main content when the path changes. Queue filter changes and retry move focus to the results region. Submitting a reversed UTC date range keeps the current result set and focuses the end input, where the error is visible and linked to the field.
+
+Native form controls use explicit labels, linked validation messages and a focused error summary. Adjustment validation uses the selected workflow's limits. The submission callback receives the version ID, SKU, signed delta and original reason. The workflow editor takes allowed destinations and a draft snapshot, and reuses the adjustment form for a preview. The save callback receives the expected revision and returns the acknowledged draft or a safe error. An acknowledged save advances the revision for subsequent edits. Background refetches preserve local edits and the original expected revision. Route integration should key the editor by workspace and workflow when opening a different draft.
+
+These components consume caller-provided data and actions. Browser tests mount them with synthetic inputs and an in-memory router under `frontend/browser/`. The release entry points build library assets and have no route to the fixtures. Server-backed routing, authorization, data fetching and mutations enter with the integration gates.
 
 ## Migrations and roles
 

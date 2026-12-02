@@ -4,7 +4,7 @@ PostgreSQL operations ledger for approvals, audit trails, and reliable delivery.
 
 ## Run OpsLedger locally
 
-OpsLedger currently serves health, registration, login, tenant membership and initial inventory routes over loopback. Owners manage the team and create inventory items. Active owners, editors and viewers can list the team and inspect inventory. The TypeScript package builds the readiness client. The approval workflow, worker, receiver and browser product UI are later milestones.
+OpsLedger currently serves health, registration, login, tenant membership and initial inventory routes over loopback. Owners manage the team and create inventory items. Active owners, editors and viewers can list the team and inspect inventory. The frontend builds a readiness client and React components for workspace navigation, the request queue, adjustment entry and workflow draft editing. The browser product routes, approval workflow, worker and receiver enter with integration.
 
 The backend includes database-free workflow transitions, canonical JSON hashing and bounded inventory CSV validation. Only the shared hash is wired into the API today, where membership and inventory mutations use it for idempotency receipts. The CSV validator is ready to run against a caller-supplied SKU snapshot and published workflow limits. Upload, preview persistence and confirmation enter with the import milestone.
 
@@ -42,7 +42,7 @@ Run smoke in a second terminal while the API is running.
 | `serve` | Starts the API on `127.0.0.1:8101` by default. `GET /health/live` checks HTTP liveness. `GET /health/ready` returns 503 if the application database probe fails. |
 | `smoke` | Checks both health routes over real HTTP and exits nonzero if either route is unreachable or unhealthy. |
 | `test` | Runs unit tests and loopback HTTP and PostgreSQL integration tests. Synthetic fixtures use newly created, disposable schemas inside `opsledger_dev`. The migration login creates and removes those schemas. |
-| `verify` | Runs tests, native and authenticated database checks, the development migration check, and the TypeScript tests and build. Writes exit codes and lock hashes under ignored `.cache/verification/`. |
+| `verify` | Runs tests, native and authenticated database checks, the development migration check, and the frontend tests and build. Writes exit codes and lock hashes under ignored `.cache/verification/`. |
 
 `seed`, `worker`, and `receiver` exit 2 pending the product workflow milestone. Integration tests create their own inventory and accounts. The application never requires a fixture account.
 
@@ -53,6 +53,17 @@ py -3.12 -m unittest discover -s backend/tests -v
 ```
 
 The suite exercises invalid workflow transitions, fixed SHA-256 vectors, and CSV validation at the 5 MiB and 1,000-record limits. The [synthetic CSV fixture](backend/tests/fixtures/README.md) reconciles to ten valid and three rejected records.
+
+### Verify the frontend components
+
+```powershell
+npm.cmd --prefix frontend test
+npm.cmd --prefix frontend run build
+```
+
+The test command builds the library, checks its output and readiness client, then runs component interactions in a real Chromium browser through Vitest and Playwright. It uses installed Microsoft Edge on Windows or Google Chrome on other platforms. Set `OPSLEDGER_BROWSER_EXECUTABLE` to point to an existing Chromium-compatible executable when needed. These checks require no API or database. The synthetic inputs and in-memory routes live under `frontend/browser/`. The application build emits the component module, stylesheet and readiness client.
+
+The queue keeps search, filters and cursors in the URL and shows a field-level error for a reversed UTC date range. Workspace navigation closes the mobile menu and focuses main content when the route changes. The adjustment form validates against the selected workflow's limits. The workflow draft editor previews that same form and saves against the revision that the operator edited.
 
 ### Identity and tenant requests
 
