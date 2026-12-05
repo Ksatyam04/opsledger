@@ -1,22 +1,37 @@
-"""OpsLedger's stage 0 HTTP service."""
+"""OpsLedger's browser API and built local frontend."""
 
 import logging
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.access import Problem
-from backend.app import identity, inventory
-from backend.app.native import FoundationError, database_login, local_settings, probe_database
+from backend.app import identity, inventory, requests, workflows
+from backend.app.native import ROOT, FoundationError, database_login, local_settings, probe_database
 
 
 app = FastAPI(title="OpsLedger", docs_url=None, redoc_url=None)
 logger = logging.getLogger(__name__)
 app.include_router(identity.router)
 app.include_router(inventory.router)
+app.include_router(workflows.router)
+app.include_router(requests.router)
+
+dist = ROOT / "frontend" / "dist"
+app.mount("/assets", StaticFiles(directory=dist / "assets", check_dir=False), name="assets")
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/workspaces/{path:path}", include_in_schema=False)
+def browser_app():
+    index = dist / "index.html"
+    if not index.is_file():
+        raise Problem(503, "FRONTEND_BUILD_REQUIRED", "Build the frontend before opening the workspace.")
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 @app.exception_handler(Problem)
@@ -31,7 +46,9 @@ def invalid_request(_request: Request, _error: RequestValidationError):
 
 @app.exception_handler(FoundationError)
 @app.exception_handler(SQLAlchemyError)
-def database_problem(_request: Request, _error: Exception):
+def database_problem(_request: Request, error: Exception):
+    state = getattr(getattr(error, "orig", None), "sqlstate", None)
+    logger.warning("database_operation_failed type=%s sqlstate=%s", type(error).__name__, state)
     return Problem(503, "DATABASE_UNAVAILABLE", "The database operation could not be completed.").response()
 
 

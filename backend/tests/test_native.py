@@ -73,12 +73,13 @@ class NativeTests(unittest.TestCase):
             probe_database(database_login({KEY: URL}, KEY), KEY)
         self.assertNotIn(FAKE_PASSWORD, str(error.exception))
 
-    def test_unavailable_command_fails_explicitly(self):
+    @patch.dict("os.environ", {"OPSLEDGER_RECEIVER_KEY": ""})
+    def test_receiver_requires_a_private_key(self):
         diagnostic = io.StringIO()
         with contextlib.redirect_stderr(diagnostic):
             status = main(["receiver"])
-        self.assertEqual(status, 2)
-        self.assertIn("COMMAND_UNAVAILABLE: receiver", diagnostic.getvalue())
+        self.assertEqual(status, 1)
+        self.assertIn("RECEIVER_KEY_REQUIRED", diagnostic.getvalue())
 
     @patch("scripts.project.local_settings", return_value={})
     @patch("scripts.project.HTTPConnection")

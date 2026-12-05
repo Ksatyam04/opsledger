@@ -213,3 +213,28 @@
   .ol .queue-filters { grid-template-columns: minmax(0, 1fr); }
   .ol .tenant-switcher select { width: min(50vw, 180px); }
 }
+
+body { margin: 0; }
+.ol .entry-page { width: min(100% - 32px, 36rem); margin-inline: auto; padding-block: 40px; }
+.ol .entry-page > button { justify-self: start; }
+.ol .account { margin-inline-start: auto; }
+.ol .account-control { display: flex; align-items: center; gap: 8px; }
+.ol .record-list { margin: 0; padding-inline-start: 40px; }
+.ol .record-list li { overflow-wrap: anywhere; }
+.ol .record-list span { margin-inline-start: 12px; color: var(--muted); }
+.ol .stock-table { width: 100%; border-collapse: collapse; }
+.ol .stock-table th, .ol .stock-table td { padding: 8px; text-align: start; overflow-wrap: anywhere; }
+.ol .stock-table tbody tr + tr { border-top: 1px solid var(--line); }
+.ol .detail { overflow-wrap: anywhere; }
+.ol .detail dl { margin: 0; display: grid; gap: 6px 16px; grid-template-columns: auto minmax(0, 1fr); }
+.ol .detail dt { font-weight: 600; }
+.ol .detail dd { margin: 0; }
+.ol .timeline { padding-inline-start: 24px; margin: 0; }
+.ol .timeline li { padding: 6px 0; }
+.ol .timeline li span, .ol .timeline li code { margin-inline-start: 8px; }
+.ol .timeline time { display: block; color: var(--muted); font-size: 0.875rem; }
+@media (max-width: 560px) {
+  .ol .detail dl { grid-template-columns: minmax(0, 1fr); }
+  .ol .detail dd { margin-block-end: 6px; }
+  .ol .account { margin-inline-start: 0; }
+}

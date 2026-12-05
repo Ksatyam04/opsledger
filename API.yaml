@@ -899,6 +899,38 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/requests/{request_id}/delivery": {
+      "parameters": [
+        {"name": "tenant_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+        {"name": "request_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      ],
+      "get": {
+        "operationId": "getRequestDelivery",
+        "summary": "Read the sender's persisted delivery state and receiver acknowledgment for a request",
+        "x-roles": ["owner", "editor", "viewer"],
+        "responses": {
+          "200": {
+            "description": "Delivery state, or null before delivery is enqueued",
+            "content": {"application/json": {"schema": {"oneOf": [
+              {"type": "null"},
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "status": {"enum": ["pending", "sending", "unknown", "acknowledged", "failed"]},
+                  "logical_event_id": {"type": "string", "format": "uuid"},
+                  "acknowledged_at": {"type": ["string", "null"], "format": "date-time"},
+                  "receipt": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/ReceiverReceipt"}]},
+                  "error_code": {"type": ["string", "null"]}
+                },
+                "required": ["status", "logical_event_id", "acknowledged_at", "receipt", "error_code"]
+              }
+            ]}}}
+          },
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/requests/{request_id}/cancel": {
       "parameters": [
         {
@@ -1038,7 +1070,7 @@
       ],
       "get": {
         "operationId": "listApprovals",
-        "summary": "Read approval inbox",
+        "summary": "Read pending approvals or the approval for one request",
         "responses": {
           "200": {
             "description": "Read approval inbox",
@@ -1074,17 +1106,18 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-roles": [
-          "owner",
-          "editor",
-          "viewer"
-        ],
+        "x-roles": ["owner"],
         "parameters": [
           {
             "$ref": "#/components/parameters/Cursor"
           },
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "request_id",
+            "in": "query",
+            "schema": {"type": "string", "format": "uuid"}
           }
         ]
       }
@@ -2559,6 +2592,8 @@
             ],
             "format": "uuid"
           },
+          "started_at": {"type": ["string", "null"], "format": "date-time"},
+          "finished_at": {"type": ["string", "null"], "format": "date-time"},
           "error_code": {
             "type": [
               "string",
@@ -2572,6 +2607,8 @@
           "kind",
           "status",
           "job_id",
+          "started_at",
+          "finished_at",
           "error_code"
         ]
       },

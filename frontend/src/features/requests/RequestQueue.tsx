@@ -23,7 +23,7 @@ export type RequestRow = {
   status: RequestStatus;
   createdAt: string;
   workflow: string;
-  version: number;
+  version: number | null;
   lastEvent: string | null;
 };
 
@@ -170,7 +170,7 @@ function QueueRows({ rows, requestHref, asOf }: {
               <td>{row.submitter}</td>
               <td><StatusBadge status={row.status} /></td>
               <td><RequestAge date={row.createdAt} asOf={asOf} /></td>
-              <td>{row.workflow} · v{row.version}</td>
+              <td>{row.workflow}{row.version !== null && ` · v${row.version}`}</td>
               <td>{row.lastEvent ?? "None recorded"}</td>
             </tr>
           ))}
@@ -190,7 +190,7 @@ function QueueRows({ rows, requestHref, asOf }: {
               <summary>Request details</summary>
               <dl>
                 <dt>Submitter</dt><dd>{row.submitter}</dd>
-                <dt>Workflow version</dt><dd>{row.workflow} · v{row.version}</dd>
+                <dt>Workflow version</dt><dd>{row.workflow}{row.version !== null && ` · v${row.version}`}</dd>
                 <dt>Last event</dt><dd>{row.lastEvent ?? "None recorded"}</dd>
               </dl>
             </details>

@@ -6,13 +6,13 @@
 
 Python wheels and the frontend dependencies are locked in `backend/requirements.txt` and `frontend/package-lock.json`. Installed distributions carry their dependency license notices.
 
-## Frontend components
+## Browser application
 
-Vite builds `frontend/src/components.ts` and `frontend/src/health.ts` as separate ES modules with a component stylesheet. The shell takes a workspace, a role and destinations for available navigation links. The request queue takes an explicit load state, page data and cursor tokens. React Router owns filter and cursor search parameters. Request links carry the originating path and filters for return navigation. The shell closes the mobile navigation and moves focus to main content when the path changes. Queue filter changes and retry move focus to the results region. Submitting a reversed UTC date range keeps the current result set and focuses the end input, where the error is visible and linked to the field.
+Vite builds the React application from `frontend/index.html`. FastAPI serves the same build and its assets alongside the browser API. The shell shows navigation for the active workspace and role. React Router owns filter and cursor search parameters. Request links carry the originating path and filters for return navigation. The shell closes mobile navigation and moves focus to main content when the path changes. Queue filter changes and retry move focus to the results region. Reversed UTC date ranges keep the current result set and focus the invalid field.
 
 Native form controls use explicit labels, linked validation messages and a focused error summary. Adjustment validation uses the selected workflow's limits. The submission callback receives the version ID, SKU, signed delta and original reason. The workflow editor takes allowed destinations and a draft snapshot, and reuses the adjustment form for a preview. The save callback receives the expected revision and returns the acknowledged draft or a safe error. An acknowledged save advances the revision for subsequent edits. Background refetches preserve local edits and the original expected revision. Route integration should key the editor by workspace and workflow when opening a different draft.
 
-These components consume caller-provided data and actions. Browser tests mount them with synthetic inputs and an in-memory router under `frontend/browser/`. The release entry points build library assets and have no route to the fixtures. Server-backed routing, authorization, data fetching and mutations enter with the integration gates.
+Product routes load authorized data through the same-origin API. The request detail polls saved request, step and delivery state every two seconds. Browser mutations fetch a CSRF token and retain a mutation's idempotency key for retries after an uncertain response. Component tests use an in-memory router and fixtures under `frontend/browser/`. The separate Playwright journey loads the built app and uses the real PostgreSQL-backed services.
 
 ## Migrations and roles
 
@@ -26,7 +26,7 @@ Tenant creation commits the tenant, owner membership and audit together. A per-t
 
 Integration tests run the actual API using the configured runtime login against fresh, uniquely named schemas inside `opsledger_dev`. A separate fixture simulates upgrading the bootstrap with an existing row. The migration login creates those schemas and drops only those test-owned schemas at teardown. The test for the inventory adjustment foreign key uses the migration login with forced RLS because O01's runtime grants exclude receiver writes.
 
-The development schema receives migrations and table grants through `project migrate`. `project migrate-check` uses read-only transactions under both logins. The migration login checks revision and ownership. The runtime login checks its effective O01 grants, observes active forced RLS on inventory, audit and idempotency tables, and verifies that its inventory query without a tenant context returns no rows.
+The development schema receives migrations and table grants through `project migrate`. Revision `0003_workflow_execution` adds workflow, job, event and receiver grants under the existing forced RLS policies. Column-level update grants protect published definitions, submitted payloads and approval bindings. Receiver receipts are insert-only after creation. `project migrate-check` uses read-only transactions under both logins to check the revision, ownership, runtime grants and tenant-policy behavior.
 
 ## Workflow and import rules
 
@@ -34,22 +34,25 @@ The development schema receives migrations and table grants through `project mig
 
 An approval decision checks the active owner role, distinct submitter, approval revision, and exact request ID, workflow version and payload hash. A running job transition requires the currently observed lease token. A timeout can leave delivery `unknown`, including when a worker later retries the event. A definitive delivery failure requires evidence that no attempt applied the effect.
 
-At integration, application services must load the authorized tenant snapshots under transaction locks or conditional writes. They must persist paired state changes, durable jobs and audit records together, and fence lease operations in SQL. These functions calculate allowed outcomes from supplied snapshots.
+The API and worker load tenant-scoped snapshots under transaction locks and persist the allowed transitions. The worker fences writes by the current lease token and expiry.
 
 `backend/app/canonical.py` hashes validated JSON as compact ASCII bytes with object keys sorted by Unicode code point and array order preserved. It escapes Unicode with lowercase JSON escapes, preserves the original string content, and encodes booleans and null as JSON literals. Numbers are signed safe-range integers (±9,007,199,254,740,991). Fractions and floats are rejected. UUIDs enter as validated strings. Existing idempotency receipts use the same bytes for current membership and inventory inputs. The receiver's body hash will cover the exact transmitted bytes.
 
 `backend/app/imports.py` accepts up to 5 MiB of UTF-8 CSV bytes with an optional BOM and the ordered header `sku,delta,reason,client_row_id`. It accepts up to 1,000 data records, including rejected rows, and counts a quoted multiline record once. It validates field lengths, exact SKU membership and workflow-specific delta and reason limits. It returns safe row error codes alongside accepted payloads. The raw file SHA-256 covers the original bytes. Each row SHA-256 covers its parsed strings in order. The one-based data-record ordinal distinguishes even identical records within one file.
 
-## Planned transaction flow
+## Transaction boundaries
 
 ```mermaid
-flowchart LR
-    node0["Submit"]
-    node1["Authorize"]
-    node2["Transaction + audit"]
-    node3["Outbox"]
-    node4["Delivery"]
-    node0 --> node1 --> node2 --> node3 --> node4
+flowchart TD
+    submit["API commits request, validation job, idempotency receipt and audit"]
+    validate["Worker commits validation and pending approval"]
+    approve["API commits owner decision, delivery job and event"]
+    prepare["Worker claims lease and commits attempt before send"]
+    receiver["Receiver commits stock update, adjustment and deduplication receipt"]
+    finish["Worker verifies lease and commits acknowledgment"]
+    submit --> validate --> approve --> prepare
+    prepare -->|Signed loopback HTTP| receiver
+    receiver -->|Receipt| finish
 ```
 
-See the product specification for implementation milestones and verification criteria.
+`job_runs` is the durable queue for validation and delivery. `ops_deliveries` stores the published destination snapshot, body hash and transport state for a request. Only the worker dispatches jobs. It commits the lease and attempt before HTTP. The receiver serializes each tenant/event pair and locks the inventory row while applying the delta. A duplicate with identical bytes returns the original receipt. A different body under the same event ID returns a conflict. Network attempts can repeat. The receiver keeps a single committed effect per tenant and event.

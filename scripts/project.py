@@ -1,4 +1,4 @@
-"""Native Windows command entry point for the OpsLedger foundation."""
+"""Native Windows command entry point for OpsLedger."""
 
 import argparse
 from datetime import datetime, timezone
@@ -97,6 +97,38 @@ def serve():
     return 0
 
 
+def receiver():
+    import uvicorn
+
+    from backend.app.receiver import RECEIVER_PORT, receiver_key
+
+    receiver_key()
+    uvicorn.run("backend.app.receiver:app", host=HOST, port=RECEIVER_PORT, access_log=False, proxy_headers=False)
+    return 0
+
+
+def worker():
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from backend.app.db import application_database
+    from backend.app.receiver import receiver_key
+    from backend.app.worker import Worker
+
+    try:
+        Worker(application_database(), receiver_key()).serve()
+    except KeyboardInterrupt:
+        return 0
+    except SQLAlchemyError as error:
+        state = getattr(getattr(error, "orig", None), "sqlstate", None)
+        raise FoundationError(f"WORKER_DATABASE_ERROR: PostgreSQL SQLSTATE {state or 'unavailable'}") from None
+
+
+def seed():
+    from scripts.seed import seed_workspace
+
+    return seed_workspace(api_port(local_settings()))
+
+
 def smoke():
     port = api_port(local_settings())
     for route in ("/health/live", "/health/ready"):
@@ -121,6 +153,15 @@ def smoke():
 
 
 def test():
+    # The browser journey must exercise the frontend built from this checkout.
+    build = [*npm_command(), "--prefix", "frontend", "run", "build"]
+    try:
+        exit_code = subprocess.run(build, cwd=ROOT, stdin=subprocess.DEVNULL, timeout=120).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        raise FoundationError("TEST_FRONTEND_BUILD_FAILED: could not build the browser application") from None
+    if exit_code:
+        return exit_code
+
     suite = unittest.defaultTestLoader.discover(str(ROOT / "backend" / "tests"))
     if not suite.countTestCases():
         raise FoundationError("TESTS_MISSING: no backend tests were discovered")
@@ -131,24 +172,25 @@ def test():
 
 
 def verify():
-    checks = [
+    backend_checks = [
         [sys.executable, "-m", "scripts.project", command]
         for command in ("test", "doctor", "db-check", "migrate-check")
     ]
+    checks = []
     try:
         npm = npm_command()
     except FoundationError as error:
         print(error, file=sys.stderr)
         npm = None
     results = []
-    for args in (["test"], ["run", "build"]):
-        if npm:
-            checks.append([*npm, "--prefix", "frontend", *args])
-        else:
-            results.append({"command": ["npm", "--prefix", "frontend", *args], "exit_code": 1})
+    if npm:
+        checks.append([*npm, "--prefix", "frontend", "test"])
+    else:
+        results.append({"command": ["npm", "--prefix", "frontend", "test"], "exit_code": 1})
+    checks.extend(backend_checks)
     for command in checks:
         try:
-            exit_code = subprocess.run(command, cwd=ROOT, stdin=subprocess.DEVNULL, timeout=60).returncode
+            exit_code = subprocess.run(command, cwd=ROOT, stdin=subprocess.DEVNULL, timeout=180).returncode
         except (OSError, subprocess.TimeoutExpired):
             print(f"VERIFY_COMMAND_FAILED: {Path(command[0]).name} {command[-1]}", file=sys.stderr)
             exit_code = 1
@@ -162,14 +204,14 @@ def verify():
         artifact.parent.mkdir(parents=True, exist_ok=True)
         locks = ("backend/requirements.txt", "frontend/package-lock.json")
         artifact.write_text(json.dumps({
-            "gate": "O01",
+            "gate": "O04",
             "recorded_at": now.isoformat(),
             "base_commit": commit,
             "python": sys.version.split()[0],
             "dependency_lock_sha256": {path: sha256((ROOT / path).read_bytes()).hexdigest() for path in locks},
             "checks": results,
             "artifact": artifact.relative_to(ROOT).as_posix(),
-            "pending_gates": ["product workflow and receiver", "browser journeys"],
+            "pending_gates": ["CSV import", "recovery fault matrix", "SSE replay", "release evidence"],
         }, indent=2) + "\n", encoding="utf-8")
     except OSError:
         raise FoundationError("VERIFY_REPORT_FAILED: could not write the local verification manifest") from None
@@ -180,22 +222,15 @@ def verify():
 COMMANDS = {
     "doctor": doctor, "db-check": db_check, "serve": serve, "smoke": smoke, "test": test, "verify": verify,
     "migrate": migrate_command, "migrate-check": lambda: migrate_command(check=True),
-}
-PENDING = {
-    "seed": "requires the O04 product workflow fixture; O01 uses isolated integration fixtures",
-    "worker": "requires the O04 durable workflow",
-    "receiver": "requires the O04 HMAC-authenticated inventory effect",
+    "seed": seed, "worker": worker, "receiver": receiver,
 }
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=[*COMMANDS, *PENDING])
+    parser.add_argument("command", choices=COMMANDS)
     args = parser.parse_args(argv)
-    if args.command in PENDING:
-        print(f"COMMAND_UNAVAILABLE: {args.command} {PENDING[args.command]}", file=sys.stderr)
-        return 2
-    if args.command in {"serve", "test", "verify", "migrate", "migrate-check"} and sys.prefix == sys.base_prefix:
+    if args.command not in {"doctor", "db-check", "smoke"} and sys.prefix == sys.base_prefix:
         relative = "Scripts/python.exe" if os.name == "nt" else "bin/python"
         interpreter = ROOT / ".venv" / relative
         if interpreter.is_file() and Path(sys.executable) != interpreter:

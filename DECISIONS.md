@@ -25,3 +25,11 @@ The CSV contract names `client_row_id`, while confirmation selects numeric `sour
 ## 2026-12-02 — O03 frontend boundary
 
 O03 precedes the server-backed browser journey. Build a component library with typed load states and action callbacks, and exercise it in an in-memory router confined to browser tests. The authored route and server-state layers will use the integrations described in the product specification. At this gate, native controls and bounded TypeScript validation cover both forms without a production fixture route. Preserve the draft's expected revision during refetch and advance it only from an acknowledged save result. This keeps stale edits eligible for the server's revision check and lets the next edit save against the last acknowledged snapshot.
+
+## O04 execution boundary
+
+Use `job_runs` as the transactional outbox for committed requests and approvals. Store delivery identity, frozen destination, body hash and transport status in `ops_deliveries`. This gives one claimable queue and one delivery record per request. The worker commits its attempt before HTTP and acknowledges the result only with its current lease. The receiver's tenant/event key and stock update live in a separate transaction. Repeated transport attempts can return the same committed receipt.
+
+The destination accepts the fixed local endpoint template and a named environment key. The worker substitutes the approved tenant UUID, and the receiver uses a tenant-specific HMAC key derived from the configured local key. Test listeners use ephemeral loopback ports so the integration suite can exercise HTTP without attaching to a running development receiver.
+
+The vertical slice uses polling to read persisted progress. The SSE and operator recovery gates cover replay and recovery controls. Revision `0003_workflow_execution` limits runtime updates to mutable workflow and execution fields while retaining the checksum-tracked baseline DDL.

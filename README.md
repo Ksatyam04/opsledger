@@ -4,9 +4,9 @@ PostgreSQL operations ledger for approvals, audit trails, and reliable delivery.
 
 ## Run OpsLedger locally
 
-OpsLedger currently serves health, registration, login, tenant membership and initial inventory routes over loopback. Owners manage the team and create inventory items. Active owners, editors and viewers can list the team and inspect inventory. The frontend builds a readiness client and React components for workspace navigation, the request queue, adjustment entry and workflow draft editing. The browser product routes, approval workflow, worker and receiver enter with integration.
+OpsLedger runs an inventory approval workflow over loopback. An editor submits a signed quantity change under a published workflow version. A different owner reviews the exact change and decides. A PostgreSQL worker sends approved requests to the local receiver, which commits the stock adjustment and a receipt in one transaction. The request detail polls for persisted progress and shows the acknowledged stock count after reload.
 
-The backend includes database-free workflow transitions, canonical JSON hashing and bounded inventory CSV validation. Only the shared hash is wired into the API today, where membership and inventory mutations use it for idempotency receipts. The CSV validator is ready to run against a caller-supplied SKU snapshot and published workflow limits. Upload, preview persistence and confirmation enter with the import milestone.
+The current slice includes workspace setup, workflow draft and publication, submission, approval, delivery and inventory. CSV upload, operator recovery controls and event streaming have later gates. The CSV validator can already run against a caller-supplied SKU snapshot and published limits.
 
 Use 64-bit Python 3.12, Node 24 LTS with npm, Git, and the PostgreSQL 17 client tools on PATH. Use the existing PostgreSQL service at `127.0.0.1:5433` with the existing `opsledger_dev` database and its separate application and migration roles.
 
@@ -24,10 +24,25 @@ If `.env.local` is absent, copy `.env.example` to it. Set `DATABASE_URL` and `MI
 .\.venv\Scripts\python.exe -m scripts.project doctor
 .\.venv\Scripts\python.exe -m scripts.project db-check
 .\.venv\Scripts\python.exe -m scripts.project migrate
+npm.cmd --prefix frontend run build
 .\.venv\Scripts\python.exe -m scripts.project serve
 ```
 
-Run smoke in a second terminal while the API is running.
+Set `OPSLEDGER_RECEIVER_KEY` privately to the same strong random value of at least 32 UTF-8 bytes in the worker and receiver process environments. Start each command in a separate terminal. The receiver listens on `127.0.0.1:8111` and authenticates the worker with HMAC. Keep the key stable while work using that version is pending.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.project receiver
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.project worker
+```
+
+Open `http://127.0.0.1:8101/` at the default API port. Register two local accounts in separate browser profiles. As the workspace owner, add the editor by their registered email in Settings, create an inventory item, add the local receiver under Workflows, then create and publish a draft. As the editor, reload the workspace directory, open the workspace and submit an adjustment. As the owner, review it in Approvals and decide. After receiver acknowledgment, reload the request detail or inventory list to see the persisted result.
+
+For synthetic setup, `python -m scripts.project seed` prompts for two already registered users and the owner's password. It creates a fresh, labeled workspace with an editor, a SKU and a published workflow. Submission and the approval decision remain browser actions.
+
+Run smoke in another terminal while the API is running.
 
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.project smoke
@@ -41,10 +56,8 @@ Run smoke in a second terminal while the API is running.
 | `migrate-check` | Read-only check of the applied Alembic head. Connects as the runtime login to verify schema grants, active tenant policies, and that inventory is invisible without a tenant context. |
 | `serve` | Starts the API on `127.0.0.1:8101` by default. `GET /health/live` checks HTTP liveness. `GET /health/ready` returns 503 if the application database probe fails. |
 | `smoke` | Checks both health routes over real HTTP and exits nonzero if either route is unreachable or unhealthy. |
-| `test` | Runs unit tests and loopback HTTP and PostgreSQL integration tests. Synthetic fixtures use newly created, disposable schemas inside `opsledger_dev`. The migration login creates and removes those schemas. |
-| `verify` | Runs tests, native and authenticated database checks, the development migration check, and the frontend tests and build. Writes exit codes and lock hashes under ignored `.cache/verification/`. |
-
-`seed`, `worker`, and `receiver` exit 2 pending the product workflow milestone. Integration tests create their own inventory and accounts. The application never requires a fixture account.
+| `test` | Builds the current frontend, then runs backend unit tests, loopback PostgreSQL and HTTP integration tests, and the Playwright workflow against the real API and receiver. Synthetic fixtures use disposable schemas inside `opsledger_dev`. The migration login creates and removes only those fixture schemas. |
+| `verify` | Runs the frontend tests, the full `test` gate, native and authenticated database checks, and the read-only development migration check. Writes exit codes and lock hashes under ignored `.cache/verification/`. |
 
 ### Run the database-free tests
 
@@ -61,7 +74,7 @@ npm.cmd --prefix frontend test
 npm.cmd --prefix frontend run build
 ```
 
-The test command builds the library, checks its output and readiness client, then runs component interactions in a real Chromium browser through Vitest and Playwright. It uses installed Microsoft Edge on Windows or Google Chrome on other platforms. Set `OPSLEDGER_BROWSER_EXECUTABLE` to point to an existing Chromium-compatible executable when needed. These checks require no API or database. The synthetic inputs and in-memory routes live under `frontend/browser/`. The application build emits the component module, stylesheet and readiness client.
+The frontend test command builds the application, checks the release assets, then runs component interactions in Chromium through Vitest and Playwright. These component checks require no API or database. The full `project test` command also opens the real application and exercises submission, owner approval, reload and tenant denial. Both suites use installed Microsoft Edge on Windows or Google Chrome on other platforms. Set `OPSLEDGER_BROWSER_EXECUTABLE` to point to an existing Chromium-compatible executable when needed. Component fixtures live under `frontend/browser/`.
 
 The queue keeps search, filters and cursors in the URL and shows a field-level error for a reversed UTC date range. Workspace navigation closes the mobile menu and focuses main content when the route changes. The adjustment form validates against the selected workflow's limits. The workflow draft editor previews that same form and saves against the revision that the operator edited.
 

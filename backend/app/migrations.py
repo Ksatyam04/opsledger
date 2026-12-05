@@ -85,11 +85,17 @@ def check_runtime_access(database, runtime_role):
                                                required.column_name, 'UPDATE')
               )
               AND NOT EXISTS (
-                SELECT FROM (VALUES ('users'), ('audit_events'), ('ops_inventory_items'),
-                    ('idempotency_records'), ('portfolio_schema_migrations'), ('opsledger_alembic_version')
+                SELECT FROM (VALUES ('users'), ('audit_events'), ('ops_workflow_versions'),
+                    ('ops_receiver_receipts'), ('ops_inventory_adjustments'), ('idempotency_records'),
+                    ('portfolio_schema_migrations'), ('opsledger_alembic_version')
                 ) AS guarded(table_name)
                 WHERE has_any_column_privilege(format('%I.%I', n.nspname, guarded.table_name), 'UPDATE')
                    OR has_table_privilege(format('%I.%I', n.nspname, guarded.table_name), 'DELETE, TRUNCATE')
+              )
+              AND NOT EXISTS (
+                SELECT FROM (VALUES ('payload'), ('payload_sha256'), ('submitted_by'),
+                    ('workflow_version_id'), ('logical_event_id')) AS guarded(column_name)
+                WHERE has_column_privilege(format('%I.ops_requests', n.nspname), guarded.column_name, 'UPDATE')
               )
             FROM pg_namespace n WHERE n.nspname = :schema
         """, runtime=runtime_role, schema=database.schema).scalar_one()
@@ -99,13 +105,15 @@ def check_runtime_access(database, runtime_role):
         # Verify the actual runtime connection has RLS enabled even when the
         # development schema contains no tenant rows.
         protected = run(connection, """
-            SELECT count(*) = 3 AND bool_and(c.relforcerowsecurity AND row_security_active(c.oid))
+            SELECT count(*) = 10 AND bool_and(c.relforcerowsecurity AND row_security_active(c.oid))
               AND bool_and(EXISTS (
                   SELECT FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'tenant_isolation'
                     AND p.polqual IS NOT NULL AND p.polwithcheck IS NOT NULL
               ))
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = :schema AND c.relname IN ('ops_inventory_items', 'audit_events', 'idempotency_records')
+            WHERE n.nspname = :schema AND c.relname IN ('ops_inventory_items', 'audit_events',
+                'idempotency_records', 'ops_workflow_versions', 'ops_requests', 'ops_approvals',
+                'ops_deliveries', 'ops_receiver_receipts', 'job_runs', 'tenant_events')
         """, schema=database.schema).scalar_one()
         if not protected:
             raise FoundationError("DB_RUNTIME_RLS_INVALID: check OpsLedger's tenant policies")

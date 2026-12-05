@@ -19,10 +19,11 @@ type WorkspaceShellProps = {
   links: Partial<Record<WorkspaceSection, To>>;
   tenant: { active: Option; choices?: readonly Option[]; onChange?: (id: string) => void };
   notifications?: { unread: number; to: To };
+  account?: ReactNode;
   children: ReactNode;
 };
 
-export function WorkspaceShell({ role, links, tenant, notifications, children }: WorkspaceShellProps) {
+export function WorkspaceShell({ role, links, tenant, notifications, account, children }: WorkspaceShellProps) {
   const { pathname } = useLocation();
   const previousPath = useRef(pathname);
   const main = useRef<HTMLElement>(null);
@@ -64,6 +65,7 @@ export function WorkspaceShell({ role, links, tenant, notifications, children }:
         {notifications && (
           <Link to={notifications.to}>Notifications <span>({notifications.unread} unread)</span></Link>
         )}
+        {account}
         <button ref={menu} className="menu-toggle" type="button"
           aria-expanded={expanded} aria-controls={navId}
           onKeyDown={(event) => { if (expanded && event.key === "Escape") closeNavigation(); }}

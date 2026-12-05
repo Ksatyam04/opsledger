@@ -1,7 +1,7 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import test from "node:test";
 
-import { readReadiness } from "../dist/health.js";
+import { readReadiness } from "../src/health.ts";
 
 test("requests the readiness route and accepts a healthy response", async () => {
   const signal = AbortSignal.timeout(1000);
@@ -12,7 +12,6 @@ test("requests the readiness route and accepts a healthy response", async () => 
     return Response.json({ status: "ok" });
   }), "ok");
 });
-
 test("exposes service unavailability and rejects malformed successes", async () => {
   assert.equal(await readReadiness(undefined, async () =>
     Response.json({ status: 503 }, { status: 503 })), "unavailable");

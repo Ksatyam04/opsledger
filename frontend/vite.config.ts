@@ -1,15 +1,13 @@
-import { defineConfig } from "vite";
+﻿import { defineConfig } from "vite";
 
-// O03 ships components and the existing readiness client, with no SPA entry.
 export default defineConfig({
-  build: {
-    lib: {
-      entry: { components: "src/components.ts", health: "src/health.ts" },
-      formats: ["es"],
-      cssFileName: "opsledger",
-    },
-    rolldownOptions: {
-      external: ["react", "react/jsx-runtime", "react-router"],
+  server: {
+    host: "127.0.0.1",
+    port: Number(process.env.WEB_PORT ?? 5101),
+    strictPort: true,
+    proxy: {
+      "/api": "http://127.0.0.1:" + (process.env.API_PORT ?? "8101"),
+      "/health": "http://127.0.0.1:" + (process.env.API_PORT ?? "8101"),
     },
   },
 });

@@ -176,7 +176,7 @@ class PostgreSQLGate(unittest.TestCase):
             self.assertTrue(safe)
         with self.migration_db.transaction() as connection:
             self.assertEqual(run(connection, "SELECT version_num FROM opsledger_alembic_version").scalar_one(),
-                             "0002_identity_permissions")
+                             "0003_workflow_execution")
             self.assertEqual(run(connection, "SELECT revision FROM portfolio_schema_migrations").scalar_one(),
                              "shared-domain-v1")
 
