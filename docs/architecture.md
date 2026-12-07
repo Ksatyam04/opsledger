@@ -40,6 +40,10 @@ The API and worker load tenant-scoped snapshots under transaction locks and pers
 
 `backend/app/imports.py` accepts up to 5 MiB of UTF-8 CSV bytes with an optional BOM and the ordered header `sku,delta,reason,client_row_id`. It accepts up to 1,000 data records, including rejected rows, and counts a quoted multiline record once. It validates field lengths, exact SKU membership and workflow-specific delta and reason limits. It returns safe row error codes alongside accepted payloads. The raw file SHA-256 covers the original bytes. Each row SHA-256 covers its parsed strings in order. The one-based data-record ordinal distinguishes even identical records within one file.
 
+Revision `0004_csv_imports` adds transient bytes in `ops_import_sources`, tied to the same-tenant import by a composite foreign key and protected by forced row-level security. Upload commits the private bytes, file metadata, import record and validation job together. The unique file key scopes an exact-byte replay to a tenant and published workflow version. A worker can reclaim an expired validation lease. The current lease publishes the preview, counts and terminal job status together and removes the raw bytes in that transaction. The authorized error download renders record numbers and internal error codes from persisted invalid rows.
+
+Confirmation locks the import row before inspecting its status and fingerprint. The fingerprint includes the import ID, file hash and sorted source-record ordinals. An authorized editor confirming the same set receives the stored result even with a different actor-scoped idempotency key. A different set gets 409 after finalization. One transaction creates the approval-bound requests, validation jobs, step records, events, audit entries and unique row mappings, then stores the final confirmation result. A rollback leaves the import in review. Column grants, same-tenant foreign keys and triggers protect the persisted request payload, confirmation and source-row bindings.
+
 ## Transaction boundaries
 
 ```mermaid

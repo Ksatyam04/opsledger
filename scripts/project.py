@@ -204,14 +204,14 @@ def verify():
         artifact.parent.mkdir(parents=True, exist_ok=True)
         locks = ("backend/requirements.txt", "frontend/package-lock.json")
         artifact.write_text(json.dumps({
-            "gate": "O04",
+            "gate": "O05",
             "recorded_at": now.isoformat(),
             "base_commit": commit,
             "python": sys.version.split()[0],
             "dependency_lock_sha256": {path: sha256((ROOT / path).read_bytes()).hexdigest() for path in locks},
             "checks": results,
             "artifact": artifact.relative_to(ROOT).as_posix(),
-            "pending_gates": ["CSV import", "recovery fault matrix", "SSE replay", "release evidence"],
+            "pending_gates": ["recovery fault matrix", "SSE replay", "release evidence"],
         }, indent=2) + "\n", encoding="utf-8")
     except OSError:
         raise FoundationError("VERIFY_REPORT_FAILED: could not write the local verification manifest") from None

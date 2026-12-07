@@ -11,6 +11,8 @@ from uuid import UUID, uuid4
 from backend.app.access import audit
 from backend.app.canonical import MAX_SAFE_INTEGER, canonical_json, canonical_sha256
 from backend.app.db import run
+from backend.app.import_jobs import publish_validation, validate_source
+from backend.app.imports import ImportFileError
 from backend.app.native import HOST
 from backend.app.receiver import signed_headers
 from backend.app.transitions import transition_delivery, transition_request
@@ -81,6 +83,8 @@ class Worker:
                 worked = True
                 if job["kind"] == "ops.validate":
                     self.validate(job)
+                elif job["kind"] == "ops.import_validate":
+                    self.validate_import(job)
                 else:
                     self.deliver(job)
         return worked
@@ -95,7 +99,7 @@ class Worker:
             bind_tenant(connection, tenant)
             job = run(connection, """
                 SELECT * FROM job_runs
-                WHERE tenant_id = :tenant AND kind IN ('ops.validate', 'ops.deliver')
+                WHERE tenant_id = :tenant AND kind IN ('ops.validate', 'ops.deliver', 'ops.import_validate')
                   AND ((status = 'queued' AND available_at <= clock_timestamp())
                     OR (status = 'running' AND lease_expires_at <= clock_timestamp()))
                 ORDER BY available_at, created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
@@ -106,7 +110,10 @@ class Worker:
                 self.expire(connection, job)
                 if job["attempt_count"] >= job["max_attempts"]:
                     self.finish(connection, job, "dead_letter", "LEASE_EXPIRED")
-                    self.fail_request(connection, job, "LEASE_EXPIRED")
+                    if job["kind"] == "ops.import_validate":
+                        publish_validation(connection, job, error="LEASE_EXPIRED")
+                    else:
+                        self.fail_request(connection, job, "LEASE_EXPIRED")
                     return None
             leased = run(connection, """
                 UPDATE job_runs SET status = 'running', attempt_count = attempt_count + 1,
@@ -217,6 +224,17 @@ class Worker:
             save_state(connection, tenant, state)
             event(connection, tenant, request["id"], "request." + state.status)
             self.finish(connection, job, "failed" if error else "succeeded", error)
+
+    def validate_import(self, job):
+        try:
+            result = validate_source(self.db, job)
+            error = None
+        except ImportFileError as failure:
+            result, error = None, failure.code
+        with self.db.transaction() as connection:
+            if self.current(connection, job):
+                publish_validation(connection, job, result, error)
+                self.finish(connection, job, "failed" if error else "succeeded", error)
 
     def delivery_context(self, connection, request):
         parameters = {"tenant": request["tenant_id"], "request": request["id"], "version": request["workflow_version_id"]}

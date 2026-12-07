@@ -1,6 +1,6 @@
 """Bounded, database-free validation of a staged inventory adjustment CSV."""
 
-from collections.abc import Set
+from collections.abc import Callable, Set
 import csv
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -65,7 +65,7 @@ class ImportValidation:
         return sum(row.payload is not None for row in self.rows)
 
 
-def _row_error(columns: list[str], known_skus: Set[str], limits: AdjustmentLimits) -> str | None:
+def _row_error(columns: list[str], limits: AdjustmentLimits) -> str | None:
     if len(columns) != len(CSV_HEADER):
         return "ROW_COLUMN_COUNT"
     sku, delta, reason, client_row_id = columns
@@ -77,13 +77,12 @@ def _row_error(columns: list[str], known_skus: Set[str], limits: AdjustmentLimit
         return "INVALID_REASON"
     if not client_row_id.strip() or len(client_row_id) > MAX_CLIENT_ROW_ID or "\x00" in client_row_id:
         return "INVALID_CLIENT_ROW_ID"
-    if sku not in known_skus:
-        return "UNKNOWN_SKU"
     return None
 
 
 def validate_import_csv(
-    source: bytes, *, known_skus: Set[str], limits: AdjustmentLimits = AdjustmentLimits(),
+    source: bytes, *, known_skus: Set[str] | Callable[[set[str]], Set[str]],
+    limits: AdjustmentLimits = AdjustmentLimits(),
 ) -> ImportValidation:
     """Validate bytes against a caller-supplied tenant SKU snapshot and workflow limits."""
     if len(source) > MAX_UPLOAD_BYTES:
@@ -102,7 +101,7 @@ def validate_import_csv(
             if source_row > MAX_SOURCE_ROWS:
                 raise ImportFileError("TOO_MANY_ROWS")
             fingerprint = canonical_sha256(columns)
-            error = _row_error(columns, known_skus, limits)
+            error = _row_error(columns, limits)
             if error:
                 rows.append(ImportRow(source_row, fingerprint, error_code=error))
             else:
@@ -110,4 +109,11 @@ def validate_import_csv(
                 rows.append(ImportRow(source_row, fingerprint, AdjustmentPayload(sku, int(delta), reason), client_row_id))
     except csv.Error:
         raise ImportFileError("MALFORMED_CSV") from None
+    if callable(known_skus):
+        known_skus = known_skus({row.payload.sku for row in rows if row.payload is not None})
+    rows = [
+        ImportRow(row.source_row, row.row_sha256, error_code="UNKNOWN_SKU")
+        if row.payload is not None and row.payload.sku not in known_skus else row
+        for row in rows
+    ]
     return ImportValidation(sha256(source).hexdigest(), tuple(rows))

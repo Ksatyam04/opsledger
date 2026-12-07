@@ -105,7 +105,7 @@ def check_runtime_access(database, runtime_role):
         # Verify the actual runtime connection has RLS enabled even when the
         # development schema contains no tenant rows.
         protected = run(connection, """
-            SELECT count(*) = 10 AND bool_and(c.relforcerowsecurity AND row_security_active(c.oid))
+            SELECT count(*) = 14 AND bool_and(c.relforcerowsecurity AND row_security_active(c.oid))
               AND bool_and(EXISTS (
                   SELECT FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'tenant_isolation'
                     AND p.polqual IS NOT NULL AND p.polwithcheck IS NOT NULL
@@ -113,7 +113,8 @@ def check_runtime_access(database, runtime_role):
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = :schema AND c.relname IN ('ops_inventory_items', 'audit_events',
                 'idempotency_records', 'ops_workflow_versions', 'ops_requests', 'ops_approvals',
-                'ops_deliveries', 'ops_receiver_receipts', 'job_runs', 'tenant_events')
+                'ops_deliveries', 'ops_receiver_receipts', 'job_runs', 'tenant_events',
+                'stored_files', 'ops_imports', 'ops_import_rows', 'ops_import_sources')
         """, schema=database.schema).scalar_one()
         if not protected:
             raise FoundationError("DB_RUNTIME_RLS_INVALID: check OpsLedger's tenant policies")

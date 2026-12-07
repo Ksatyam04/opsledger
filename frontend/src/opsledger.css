@@ -114,6 +114,24 @@
 .ol .state-panel h2 + p { margin-top: 8px; }
 .ol .hint, .ol time { color: var(--muted); }
 .ol .hint { font-size: 0.875rem; }
+.ol .import-history { display: grid; gap: 8px; padding-inline-start: 20px; }
+.ol .import-history li span { margin-inline-start: 12px; color: var(--muted); }
+.ol .import-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.ol .import-table th, .ol .import-table td {
+  text-align: start; vertical-align: top; padding: 12px; overflow-wrap: anywhere;
+}
+.ol .import-table tr > :first-child { width: 4.5rem; }
+.ol .import-table tr > :last-child { width: 32%; }
+.ol .import-table tbody tr { border-top: 1px solid var(--line); }
+.ol .import-table .import-row-select { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; }
+.ol .import-table input[type="checkbox"] { margin: 0; }
+.ol .import-row-scroll { max-height: min(60vh, 40rem); overflow: auto; }
+.ol .import-confirm { padding: 12px 16px; }
+.ol #csv-format code { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .ol .import-table th, .ol .import-table td { padding: 8px; }
+  .ol .import-table tr > :first-child { width: 3.5rem; }
+}
 
 .ol .queue-filters {
   display: grid;

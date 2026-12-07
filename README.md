@@ -6,7 +6,7 @@ PostgreSQL operations ledger for approvals, audit trails, and reliable delivery.
 
 OpsLedger runs an inventory approval workflow over loopback. An editor submits a signed quantity change under a published workflow version. A different owner reviews the exact change and decides. A PostgreSQL worker sends approved requests to the local receiver, which commits the stock adjustment and a receipt in one transaction. The request detail polls for persisted progress and shows the acknowledged stock count after reload.
 
-The current slice includes workspace setup, workflow draft and publication, submission, approval, delivery and inventory. CSV upload, operator recovery controls and event streaming have later gates. The CSV validator can already run against a caller-supplied SKU snapshot and published limits.
+The current slice includes workspace setup, workflow publication, individual and CSV submission, approval, delivery and inventory. Event streaming and the remaining operator recovery controls have later gates.
 
 Use 64-bit Python 3.12, Node 24 LTS with npm, Git, and the PostgreSQL 17 client tools on PATH. Use the existing PostgreSQL service at `127.0.0.1:5433` with the existing `opsledger_dev` database and its separate application and migration roles.
 
@@ -42,6 +42,14 @@ Open `http://127.0.0.1:8101/` at the default API port. Register two local accoun
 
 For synthetic setup, `python -m scripts.project seed` prompts for two already registered users and the owner's password. It creates a fresh, labeled workspace with an editor, a SKU and a published workflow. Submission and the approval decision remain browser actions.
 
+### Import adjustments from CSV
+
+From Requests, choose **Import CSV**, select a published workflow, and upload a UTF-8 file with the header `sku,delta,reason,client_row_id`. The worker validates up to 5 MiB and 1,000 data records against that workflow version and the workspace inventory. Review the exact source, valid and rejected counts. Download row errors for rejected record numbers and error codes.
+
+Select the valid rows you want and choose **Confirm selected rows**. Each selected row creates a normal request for a distinct owner's approval. The first confirmation finalizes the selection, so skipped rows stay skipped on this import. The same selection returns the existing request links for any authorized editor. A different selection returns HTTP 409. Import history reopens the saved rows and request links after reload. Viewers can review and download errors in their workspace.
+
+The original upload bytes are staged in PostgreSQL until validation succeeds or fails. The preview keeps validated adjustment values and safe error codes. Reuploading the same bytes against the same workflow version in the same workspace reopens the existing import. Use a corrected file to address validation errors. This rule leaves separate manually submitted adjustments independent.
+
 Run smoke in another terminal while the API is running.
 
 ```powershell
@@ -56,7 +64,7 @@ Run smoke in another terminal while the API is running.
 | `migrate-check` | Read-only check of the applied Alembic head. Connects as the runtime login to verify schema grants, active tenant policies, and that inventory is invisible without a tenant context. |
 | `serve` | Starts the API on `127.0.0.1:8101` by default. `GET /health/live` checks HTTP liveness. `GET /health/ready` returns 503 if the application database probe fails. |
 | `smoke` | Checks both health routes over real HTTP and exits nonzero if either route is unreachable or unhealthy. |
-| `test` | Builds the current frontend, then runs backend unit tests, loopback PostgreSQL and HTTP integration tests, and the Playwright workflow against the real API and receiver. Synthetic fixtures use disposable schemas inside `opsledger_dev`. The migration login creates and removes only those fixture schemas. |
+| `test` | Builds the current frontend, then runs backend unit tests, loopback PostgreSQL and HTTP integration tests, and Playwright approval and CSV journeys against the real API. The approval journey uses the cooperating receiver. Synthetic fixtures use disposable schemas inside `opsledger_dev`. |
 | `verify` | Runs the frontend tests, the full `test` gate, native and authenticated database checks, and the read-only development migration check. Writes exit codes and lock hashes under ignored `.cache/verification/`. |
 
 ### Run the database-free tests
@@ -74,7 +82,7 @@ npm.cmd --prefix frontend test
 npm.cmd --prefix frontend run build
 ```
 
-The frontend test command builds the application, checks the release assets, then runs component interactions in Chromium through Vitest and Playwright. These component checks require no API or database. The full `project test` command also opens the real application and exercises submission, owner approval, reload and tenant denial. Both suites use installed Microsoft Edge on Windows or Google Chrome on other platforms. Set `OPSLEDGER_BROWSER_EXECUTABLE` to point to an existing Chromium-compatible executable when needed. Component fixtures live under `frontend/browser/`.
+The frontend test command builds the application, checks the release assets, then runs component interactions in Chromium through Vitest and Playwright. These component checks require no API or database. The full `project test` command also exercises server-backed submission, owner approval, tenant denial, CSV review, error download and reload. Both suites use installed Microsoft Edge on Windows or Google Chrome on other platforms. Set `OPSLEDGER_BROWSER_EXECUTABLE` to point to an existing Chromium-compatible executable when needed. Component fixtures live under `frontend/browser/`.
 
 The queue keeps search, filters and cursors in the URL and shows a field-level error for a reversed UTC date range. Workspace navigation closes the mobile menu and focuses main content when the route changes. The adjustment form validates against the selected workflow's limits. The workflow draft editor previews that same form and saves against the revision that the operator edited.
 

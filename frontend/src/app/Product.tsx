@@ -2,6 +2,7 @@
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
 import { EmptyState, LoadPanel } from "../components/states";
 import { allPages, ApiError, api, errorMessage, useMutation, useResource } from "./api";
+import { ImportDetail, ImportsPage } from "./ImportPages";
 import { WorkspaceShell } from "./WorkspaceShell";
 import { ActionForm, DraftPage, Input, InventoryPage, TeamPage, text, WorkflowPage } from "./SetupPages";
 import { ApprovalInbox, NewRequest, QueuePage, RequestDetail } from "./RequestPages";
@@ -93,6 +94,8 @@ function Workspace({ identity, member, change, signOut }: {
       <Route path="requests" element={<QueuePage {...props} />} />
       {member.role !== "viewer" && <Route path="requests/new" element={<NewRequest {...props} />} />}
       <Route path="requests/:requestId" element={<RequestRoute {...props} />} />
+      <Route path="imports" element={<ImportsPage {...props} />} />
+      <Route path="imports/:importId" element={<ImportRoute {...props} />} />
       <Route path="inventory" element={<InventoryPage path={path} owner={owner} change={change} />} />
       <Route path="workflows" element={<WorkflowPage {...props} state={workflows} owner={owner} refresh={refresh} />} />
       {owner && <Route path="workflows/:workflowId" element={<DraftRoute {...props} refresh={refresh} />} />}
@@ -106,6 +109,11 @@ function Workspace({ identity, member, change, signOut }: {
 function RequestRoute(props: Parameters<typeof QueuePage>[0]) {
   const { requestId } = useParams();
   return <RequestDetail key={requestId} {...props} id={requestId!} />;
+}
+
+function ImportRoute(props: Parameters<typeof QueuePage>[0]) {
+  const { importId } = useParams();
+  return <ImportDetail key={importId} {...props} id={importId!} />;
 }
 
 function DraftRoute({ workflows, path, change, refresh }: Parameters<typeof QueuePage>[0] & { refresh: () => void }) {

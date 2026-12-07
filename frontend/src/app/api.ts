@@ -35,17 +35,18 @@ export function useMutation() {
     window.addEventListener("opsledger-session-ended", clear);
     return () => window.removeEventListener("opsledger-session-ended", clear);
   }, []);
-  return async function change<T>(path: string, method: string, body?: object): Promise<T> {
-    const encoded = body === undefined ? undefined : JSON.stringify(body);
+  return async function change<T>(path: string, method: string, body?: object, multipartKey?: string): Promise<T> {
+    const multipart = body instanceof FormData;
+    const encoded = multipart || body === undefined ? undefined : JSON.stringify(body);
     const auth = path.startsWith("/auth/");
-    const scope = auth ? undefined : JSON.stringify([method, path, encoded]);
-    const key = scope === undefined ? undefined : pendingKeys.current.get(scope) ?? crypto.randomUUID();
+    const scope = auth || multipart ? undefined : JSON.stringify([method, path, encoded]);
+    const key = scope === undefined ? multipartKey : pendingKeys.current.get(scope) ?? crypto.randomUUID();
     if (scope !== undefined && key !== undefined) pendingKeys.current.set(scope, key);
     try {
       const { csrf_token } = await api<{ csrf_token: string }>("/auth/csrf");
       const result = await api<T>(path, {
-        method, body: encoded, headers: {
-          "Content-Type": "application/json", "X-CSRF-Token": csrf_token,
+        method, body: multipart ? body : encoded, headers: {
+          ...(!multipart && { "Content-Type": "application/json" }), "X-CSRF-Token": csrf_token,
           ...(key === undefined ? {} : { "Idempotency-Key": key }),
         },
       });
@@ -61,9 +62,14 @@ export function useMutation() {
   };
 }
 
-export function useResource<T>(scope: string, load: () => Promise<T>, poll = false): [LoadState<T>, () => void] {
+export function useResource<T>(
+  scope: string, load: () => Promise<T>, poll: boolean | ((data: T) => boolean) = false,
+): [LoadState<T>, () => void] {
   const latest = useRef(load);
   latest.current = load;
+  const pollWhile = useRef(poll);
+  pollWhile.current = poll;
+  const canPoll = poll !== false;
   const [generation, setGeneration] = useState(0);
   const [snapshot, setSnapshot] = useState<{ scope: string; state: LoadState<T> }>();
   const refresh = () => setGeneration((value) => value + 1);
@@ -71,8 +77,11 @@ export function useResource<T>(scope: string, load: () => Promise<T>, poll = fal
     let active = true;
     let timer: number;
     async function read() {
+      let continuePolling = canPoll;
       try {
         const data = await latest.current();
+        const condition = pollWhile.current;
+        if (typeof condition === "function") continuePolling = condition(data);
         if (active) setSnapshot({ scope, state: { kind: "ready", data } });
       } catch (error) {
         const message = errorMessage(error);
@@ -81,12 +90,12 @@ export function useResource<T>(scope: string, load: () => Promise<T>, poll = fal
           ? { kind: "forbidden", message }
           : { kind: "error", message, retry: refresh } });
       } finally {
-        if (active && poll) timer = window.setTimeout(read, 2000);
+        if (active && continuePolling) timer = window.setTimeout(read, 2000);
       }
     }
     void read();
     return () => { active = false; window.clearTimeout(timer); };
-  }, [scope, generation, poll]);
+  }, [scope, generation, canPoll]);
   return [snapshot?.scope === scope ? snapshot.state : { kind: "loading" }, refresh];
 }
 

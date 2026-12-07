@@ -167,7 +167,7 @@ class PostgreSQLGate(unittest.TestCase):
             safe = run(connection, """
                 SELECT NOT (r.rolsuper OR r.rolbypassrls OR r.rolcreatedb OR r.rolcreaterole)
                     AND NOT has_schema_privilege(n.oid, 'CREATE')
-                    AND count(*) FILTER (WHERE c.relrowsecurity AND c.relforcerowsecurity) = 21
+                    AND count(*) FILTER (WHERE c.relrowsecurity AND c.relforcerowsecurity) = 22
                     AND bool_and(NOT pg_has_role(c.relowner, 'MEMBER'))
                 FROM pg_roles r CROSS JOIN pg_namespace n JOIN pg_class c ON c.relnamespace = n.oid
                 WHERE r.rolname = current_user AND n.nspname = :schema AND c.relkind = 'r'
@@ -176,7 +176,7 @@ class PostgreSQLGate(unittest.TestCase):
             self.assertTrue(safe)
         with self.migration_db.transaction() as connection:
             self.assertEqual(run(connection, "SELECT version_num FROM opsledger_alembic_version").scalar_one(),
-                             "0003_workflow_execution")
+                             "0004_csv_imports")
             self.assertEqual(run(connection, "SELECT revision FROM portfolio_schema_migrations").scalar_one(),
                              "shared-domain-v1")
 

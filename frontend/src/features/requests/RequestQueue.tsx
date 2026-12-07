@@ -245,6 +245,9 @@ export function RequestQueue({ role, state, workflows, submitters, requestHref, 
             {importCsv && <Link className="button" to={importCsv}>Import CSV</Link>}
           </div>
         )}
+        {state.kind !== "forbidden" && role === "viewer" && importCsv && (
+          <Link className="button" to={importCsv}>Import history</Link>
+        )}
       </div>
       {role === "viewer" && <p className="hint">You can review requests. Editors and owners can submit adjustments.</p>}
       {state.kind !== "forbidden" && <QueueFilters key={search} workflows={workflows} submitters={submitters} />}

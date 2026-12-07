@@ -1528,6 +1528,70 @@
             }
           }
         }
+      },
+      "get": {
+        "operationId": "listImports",
+        "summary": "List recent tenant imports",
+        "responses": {
+          "200": {
+            "description": "List recent tenant imports",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ImportSummary"
+                      }
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-roles": [
+          "owner",
+          "editor",
+          "viewer"
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
       }
     },
     "/api/v1/tenants/{tenant_id}/imports/{import_id}": {
@@ -1553,14 +1617,60 @@
       ],
       "get": {
         "operationId": "getImport",
-        "summary": "Read validation and row counts",
+        "summary": "Read the persisted job status, reconciliation and source rows",
         "responses": {
           "200": {
-            "description": "Read validation and row counts",
+            "description": "Read the persisted job status, reconciliation and source rows",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-roles": [
+          "owner",
+          "editor",
+          "viewer"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/imports/{import_id}/errors": {
+      "parameters": [
+        {
+          "name": "tenant_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "import_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "downloadImportErrors",
+        "summary": "Download source record numbers and safe row error codes",
+        "responses": {
+          "200": {
+            "description": "CSV attachment",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1606,7 +1716,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JobReceipt"
+                  "$ref": "#/components/schemas/ImportResult"
                 }
               }
             }
@@ -1636,7 +1746,8 @@
               }
             }
           }
-        }
+        },
+        "description": "The first confirmation finalizes the selection. A matching row set replays the original result across editors. A different selection returns 409."
       }
     },
     "/api/v1/tenants/{tenant_id}/exports": {
@@ -2841,6 +2952,183 @@
           "error_code"
         ]
       },
+      "ImportSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workflow_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "validating",
+              "review",
+              "submitted",
+              "failed"
+            ]
+          },
+          "source_rows": {
+            "type": "integer"
+          },
+          "valid_rows": {
+            "type": "integer"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rejected_rows": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "dead_letter"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "workflow_version_id",
+          "status",
+          "source_rows",
+          "valid_rows",
+          "job_id",
+          "rejected_rows",
+          "created_at",
+          "error_code",
+          "job_status"
+        ]
+      },
+      "ImportRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source_row": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "payload": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "adjustment": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "sku": {
+                        "type": "string"
+                      },
+                      "delta": {
+                        "type": "integer"
+                      },
+                      "reason": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "sku",
+                      "delta",
+                      "reason"
+                    ]
+                  },
+                  "client_row_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "adjustment",
+                  "client_row_id"
+                ]
+              }
+            ]
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "source_row",
+          "payload",
+          "error_code",
+          "request_id"
+        ]
+      },
+      "ImportResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "import_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "request_count": {
+            "type": "integer"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "source_row": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "request_id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "source_row",
+                "request_id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "import_id",
+          "request_count",
+          "requests"
+        ]
+      },
       "Import": {
         "type": "object",
         "additionalProperties": false,
@@ -2871,12 +3159,49 @@
             "type": "string",
             "format": "uuid"
           },
-          "error_file_id": {
+          "rejected_rows": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error_code": {
             "type": [
               "string",
               "null"
-            ],
-            "format": "uuid"
+            ]
+          },
+          "job_status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "dead_letter"
+            ]
+          },
+          "file_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "confirmation_result": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImportResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/components/schemas/ImportRow"
+            }
           }
         },
         "required": [
@@ -2886,7 +3211,13 @@
           "source_rows",
           "valid_rows",
           "job_id",
-          "error_file_id"
+          "rejected_rows",
+          "created_at",
+          "error_code",
+          "job_status",
+          "file_sha256",
+          "confirmation_result",
+          "rows"
         ]
       },
       "ImportConfirmation": {
@@ -2904,7 +3235,8 @@
             "uniqueItems": true,
             "items": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 1000
             }
           }
         },

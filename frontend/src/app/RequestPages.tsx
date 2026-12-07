@@ -41,6 +41,7 @@ export function QueuePage({ path, root, member, identity, workflows }: Workspace
     })), nextCursor: query.data.next_cursor ?? undefined,
   } } : query;
   return <RequestQueue role={member.role} state={state} asOf={Date.now()} newAdjustment={root + "/requests/new"}
+    importCsv={root + "/imports"}
     requestHref={(id) => root + "/requests/" + id}
     workflows={Array.from(versions, ([id, version]) => ({ id, label: version.name + " v" + version.number }))}
     submitters={members.kind === "ready" ? members.data.map(({ user_id, role }) => ({

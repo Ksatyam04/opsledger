@@ -80,36 +80,59 @@ def submit_request(request: Request, tenant_id: UUID, data: RequestInput, db: Db
         actor, _ = tenant_access(connection, request, tenant_id, CONTRIBUTORS, mutation=True)
 
         def apply():
-            version = require_row(run(connection, """
-                SELECT v.definition FROM ops_workflow_versions v JOIN ops_workflows w
-                  ON w.tenant_id = v.tenant_id AND w.published_version_id = v.id
-                WHERE v.tenant_id = :tenant AND v.id = :version AND w.archived_at IS NULL
-                FOR SHARE OF w
-            """, tenant=tenant_id, version=data.workflow_version_id).scalar_one_or_none(),
-                "VERSION_NOT_FOUND", "Choose a current published workflow in this workspace.")
+            version = current_definition(connection, tenant_id, data.workflow_version_id)
             payload = data.payload.model_dump()
             error = payload_error(connection, tenant_id, payload, version)
             if error:
                 raise Problem(422, error, "Choose an existing SKU and follow the published workflow limits.")
-            request_id = uuid4()
-            job_id = enqueue(connection, tenant_id, request_id, actor, "ops.validate")
-            run(connection, """
-                INSERT INTO ops_requests
-                    (id, tenant_id, workflow_version_id, payload, payload_sha256, active_job_id, submitted_by)
-                VALUES (:request, :tenant, :version, CAST(:payload AS jsonb), :digest, :job, :actor)
-            """, request=request_id, tenant=tenant_id, version=data.workflow_version_id,
-                payload=json_value(payload), digest=canonical_sha256(payload), job=job_id, actor=actor)
-            run(connection, """
-                INSERT INTO ops_step_executions (tenant_id, request_id, position, kind, status, job_id)
-                VALUES (:tenant, :request, 1, 'validate', 'pending', :job),
-                       (:tenant, :request, 2, 'approval', 'pending', NULL),
-                       (:tenant, :request, 3, 'deliver', 'pending', NULL)
-            """, tenant=tenant_id, request=request_id, job=job_id)
-            event(connection, tenant_id, request_id, "request.submitted")
-            audit(connection, tenant_id, actor, "request.submitted", "request", request_id)
-            return receipt(job_id, request_id)
+            return create_requests(connection, tenant_id, actor, data.workflow_version_id, [payload])[0]
 
         return idempotent(connection, request, tenant_id, actor, "request.submit", data.model_dump(mode="json"), 202, apply)
+
+
+def current_definition(connection, tenant, version):
+    return require_row(run(connection, """
+        SELECT v.definition FROM ops_workflow_versions v JOIN ops_workflows w
+          ON w.tenant_id = v.tenant_id AND w.published_version_id = v.id
+        WHERE v.tenant_id = :tenant AND v.id = :version AND w.archived_at IS NULL
+        FOR SHARE OF w
+    """, tenant=tenant, version=version).scalar_one_or_none(),
+        "VERSION_NOT_FOUND", "Choose a current published workflow in this workspace.")
+
+
+def create_requests(connection, tenant, actor, version, payloads):
+    """Create the same approval-bound work for a form or a reviewed CSV batch."""
+    batch = [{
+        "request_id": str(uuid4()), "job_id": str(uuid4()), "payload": payload,
+        "digest": canonical_sha256(payload),
+    } for payload in payloads]
+    rows = "jsonb_to_recordset(CAST(:batch AS jsonb)) AS entry(request_id uuid, job_id uuid, payload jsonb, digest text)"
+    parameters = {"tenant": tenant, "actor": actor, "version": version, "batch": json_value(batch)}
+    run(connection, f"""
+        INSERT INTO job_runs (id, tenant_id, kind, payload, requested_by)
+        SELECT job_id, :tenant, 'ops.validate', jsonb_build_object('request_id', CAST(request_id AS text)), :actor
+        FROM {rows}
+    """, **parameters)
+    run(connection, f"""
+        INSERT INTO ops_requests (id, tenant_id, workflow_version_id, payload, payload_sha256, active_job_id, submitted_by)
+        SELECT request_id, :tenant, :version, payload, digest, job_id, :actor FROM {rows}
+    """, **parameters)
+    run(connection, f"""
+        INSERT INTO ops_step_executions (tenant_id, request_id, position, kind, status, job_id)
+        SELECT :tenant, request_id, position, kind, 'pending', CASE WHEN position = 1 THEN job_id END
+        FROM {rows}
+        CROSS JOIN (VALUES (1, 'validate'), (2, 'approval'), (3, 'deliver')) AS step(position, kind)
+    """, **parameters)
+    run(connection, f"""
+        INSERT INTO tenant_events (tenant_id, topic, payload)
+        SELECT :tenant, 'request.submitted', jsonb_build_object('request_id', CAST(request_id AS text))
+        FROM {rows}
+    """, **parameters)
+    run(connection, f"""
+        INSERT INTO audit_events (tenant_id, actor_id, action, resource_kind, resource_id, trace_id)
+        SELECT :tenant, :actor, 'request.submitted', 'request', request_id, :trace FROM {rows}
+    """, **parameters, trace=uuid4())
+    return [receipt(entry["job_id"], entry["request_id"]) for entry in batch]
 
 
 @router.get("/requests/{request_id}")

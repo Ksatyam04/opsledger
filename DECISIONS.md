@@ -33,3 +33,9 @@ Use `job_runs` as the transactional outbox for committed requests and approvals.
 The destination accepts the fixed local endpoint template and a named environment key. The worker substitutes the approved tenant UUID, and the receiver uses a tenant-specific HMAC key derived from the configured local key. Test listeners use ephemeral loopback ports so the integration suite can exercise HTTP without attaching to a running development receiver.
 
 The vertical slice uses polling to read persisted progress. The SSE and operator recovery gates cover replay and recovery controls. Revision `0003_workflow_execution` limits runtime updates to mutable workflow and execution fields while retaining the checksum-tracked baseline DDL.
+
+## O05 CSV confirmation result and download
+
+The API draft describes confirmation as a generic job receipt and mentions an error-file ID. The specification requires a durable result for the entire selected set and a downloadable error report. Confirmation synchronously commits that set and returns its row-to-request links. Each request then proceeds through its own durable validation job. Download errors through the tenant import route, generated from immutable row numbers and safe error codes. This avoids storing a second copy of the report.
+
+Canonicalize selection order inside the shared import lock. Keep the final result with the import for its lifetime so cross-editor replays survive the separate actor receipt lifecycle. Reusing an identical uploaded file in the same tenant and workflow version points to its existing review or result. Validation remains bound to the version chosen at upload even if an owner later publishes another version.
