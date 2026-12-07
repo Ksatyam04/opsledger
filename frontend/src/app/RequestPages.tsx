@@ -136,6 +136,9 @@ export function RequestDetail({ id, path, root, member, identity, change, workfl
     <h1>Adjustment request</h1>
     <LoadPanel state={state} resource="request">{({ request, steps, delivery, approval }) => {
       const version = versionIndex(workflows).get(request.workflow_version_id);
+      const canCancel = member.role !== "viewer" &&
+        ["queued", "awaiting_approval"].includes(request.status) &&
+        (!delivery || delivery.status === "pending");
       return <>
         <section className="panel state-panel detail" aria-label="Submitted adjustment">
           <h2>{request.payload.sku} <span className="quantity">{request.payload.delta > 0 ? "+" : ""}{request.payload.delta} units</span></h2>
@@ -166,7 +169,17 @@ export function RequestDetail({ id, path, root, member, identity, change, workfl
           <ApprovalPanel approval={approval} request={request} change={change} path={path} refresh={refresh} />}
         {delivery?.status === "unknown" && <EmptyState title="Outcome unknown">
           The receiver has yet to confirm whether it applied this adjustment.
+          {request.status === "running" && !delivery.retryable && " An automatic retry is scheduled."}
         </EmptyState>}
+        {canCancel && <ActionForm label="Cancel unsent work" button="Cancel request" onSuccess={refresh}
+          apply={async () => { await change(url + "/cancel", "POST", { expected_revision: request.revision }); }}>
+          <p>Cancellation closes this request before dispatch. A committed adjustment requires a separate approved change.</p>
+        </ActionForm>}
+        {member.role === "owner" && delivery?.retryable &&
+          <ActionForm label="Retry delivery" button="Retry the same adjustment" onSuccess={refresh}
+            apply={async () => { await change(url + "/retry", "POST", { expected_revision: request.revision }); }}>
+            <p>The worker will reuse the approved payload and the same delivery event.</p>
+          </ActionForm>}
         {delivery?.receipt && <section className="panel state-panel detail" aria-label="Receiver acknowledgment">
           <h2>Receiver acknowledged</h2>
           <dl>

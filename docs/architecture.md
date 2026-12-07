@@ -60,3 +60,18 @@ flowchart TD
 ```
 
 `job_runs` is the durable queue for validation and delivery. `ops_deliveries` stores the published destination snapshot, body hash and transport state for a request. Only the worker dispatches jobs. It commits the lease and attempt before HTTP. The receiver serializes each tenant/event pair and locks the inventory row while applying the delta. A duplicate with identical bytes returns the original receipt. A different body under the same event ID returns a conflict. Network attempts can repeat. The receiver keeps a single committed effect per tenant and event.
+
+## Recovery and cancellation
+
+| Event | Persisted result |
+| --- | --- |
+| Timeout, receiver 5xx or invalid acknowledgment | The delivery becomes `unknown`. A retry uses the same event ID and canonical bytes. The job stores its next available time and uses exponential backoff with jitter between 0.75 and 10 seconds across the retry cycle. New delivery jobs allow five claims. Existing jobs retain their stored limit. |
+| Receiver declines the request with HTTP 4xx | The job stops automatic retries. If an earlier attempt could have committed, the delivery stays `unknown` and an owner can retry after resolving the refusal. A definitive refusal such as insufficient stock, with no earlier uncertain send, ends in `failed` and requires a new request for a changed adjustment. |
+| Claims exhaust the job budget | The job becomes `dead_letter`. An owner with the current request revision can queue a new delivery job for a recoverable request. This preserves the delivery, approval, destination, event ID and body. Attempt numbering continues across jobs and the owner action has an idempotency receipt. |
+| Lease expires | The next claimant closes the expired attempt and gets a fresh token. A claim that expired before preparation has no delivery attempt. Expiry after preparation is ambiguous. Completion requires the running job's current unexpired token and its still-open delivery attempt. |
+| Cancel wins before preparation | The job and any open attempt close as cancelled and its lease clears. If approval was pending, it closes as cancelled. A prior approval remains recorded. |
+| Preparation wins | The worker has recorded the outbound attempt and released the database transaction. Cancellation returns a conflict from this point, including while the effect is unknown or after acknowledgment. A compensating adjustment follows a new approval. |
+
+Cancellation takes a lock on the observed active job before locking the request, then verifies the job reference again. Workers take those locks in the same order. Approval decisions and cancellation serialize on the request before locking its approval. Competing commands using the same initial revisions therefore produce one committed transition.
+
+The recovery suite uses disposable schemas and loopback listeners. For the commit-before-timeout scenario, a test-only wrapper holds back the real receiver's HTTP response after its PostgreSQL transaction returns. The worker records a socket timeout, retries, and acknowledges the existing receipt. Additional test-only responses exercise HTTP 503 and malformed acknowledgments. Lease tests change the deadline in the isolated fixture and use the real PostgreSQL claim and completion queries.

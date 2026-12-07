@@ -23,6 +23,10 @@ Note = Annotated[str, StringConstraints(max_length=1000, pattern=DB_TEXT_PATTERN
 RequestStatus = Literal["queued", "running", "awaiting_approval", "succeeded", "rejected", "failed", "cancelled"]
 
 
+class RevisionInput(StrictBody):
+    expected_revision: Revision
+
+
 class Definition(StrictBody):
     contract_version: Literal["inventory.adjustment.v1"]
     maximum_absolute_delta: int = Field(ge=1, le=10_000)
@@ -84,11 +88,13 @@ def event(connection, tenant, request_id, topic):
 
 
 def enqueue(connection, tenant, request_id, actor, kind):
+    # Keep three claims for validation and allow up to five for delivery.
+    max_attempts = 5 if kind == "ops.deliver" else 3
     return run(connection, """
-        INSERT INTO job_runs (tenant_id, kind, payload, requested_by)
-        VALUES (:tenant, :kind, jsonb_build_object('request_id', CAST(:request AS text)), :actor)
+        INSERT INTO job_runs (tenant_id, kind, payload, requested_by, max_attempts)
+        VALUES (:tenant, :kind, jsonb_build_object('request_id', CAST(:request AS text)), :actor, :max_attempts)
         RETURNING id
-    """, tenant=tenant, request=request_id, actor=actor, kind=kind).scalar_one()
+    """, tenant=tenant, request=request_id, actor=actor, kind=kind, max_attempts=max_attempts).scalar_one()
 
 
 def receipt(job_id, resource_id):

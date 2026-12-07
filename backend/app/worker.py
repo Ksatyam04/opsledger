@@ -22,6 +22,11 @@ from backend.app.workflow_values import (
 )
 
 
+UNCERTAIN_ATTEMPT_CODES = (
+    "LEASE_EXPIRED", "TRANSPORT_OUTCOME_UNKNOWN", "RECEIVER_UNAVAILABLE", "INVALID_RECEIVER_RESPONSE",
+)
+
+
 @dataclass(frozen=True)
 class TransportResult:
     status: str
@@ -31,9 +36,9 @@ class TransportResult:
     retry: bool = False
 
 
-def send_adjustment(endpoint, key, tenant, event_id, body):
+def send_adjustment(endpoint, key, tenant, event_id, body, *, timeout=5):
     url = urlsplit(endpoint)
-    connection = HTTPConnection(HOST, url.port, timeout=4)
+    connection = HTTPConnection(HOST, url.port, timeout=timeout)
     try:
         connection.request("POST", url.path, body=body, headers=signed_headers(key, tenant, event_id, body))
         with connection.getresponse() as response:
@@ -42,7 +47,8 @@ def send_adjustment(endpoint, key, tenant, event_id, body):
                 return TransportResult("unknown", status, "RECEIVER_UNAVAILABLE", retry=True)
             if status != 200:
                 code = "RECEIVER_REJECTED" if 400 <= status < 500 else "INVALID_RECEIVER_RESPONSE"
-                return TransportResult("failed" if 400 <= status < 500 else "unknown", status, code)
+                return (TransportResult("failed", status, code) if 400 <= status < 500
+                        else TransportResult("unknown", status, code, retry=True))
             raw = response.read(4097)
         try:
             if len(raw) > 4096:
@@ -275,7 +281,9 @@ class Worker:
                 return None
 
             if state.status == "queued":
-                state = transition_request(state, "start_delivery", approval=approved, delivery_status=delivery["status"])
+                state = transition_request(
+                    state, "start_delivery", approval=approved, delivery_status=delivery["status"], recoverable=True,
+                )
                 save_state(connection, tenant, state, job["id"])
                 event(connection, tenant, request["id"], "delivery.started")
             previous = "unknown" if delivery["status"] == "sending" else delivery["status"]
@@ -285,9 +293,10 @@ class Worker:
             self.step(connection, request, 3, "running")
             attempt = run(connection, """
                 INSERT INTO ops_delivery_attempts (tenant_id, delivery_id, attempt_no, job_attempt_id)
-                VALUES (:tenant, :delivery, :number, :attempt) RETURNING id
-            """, tenant=tenant, delivery=delivery["id"], number=job["attempt_count"],
-                attempt=job["attempt_id"]).scalar_one()
+                SELECT :tenant, :delivery, COALESCE(max(attempt_no), 0) + 1, :attempt
+                FROM ops_delivery_attempts WHERE tenant_id = :tenant AND delivery_id = :delivery
+                RETURNING id
+            """, tenant=tenant, delivery=delivery["id"], attempt=job["attempt_id"]).scalar_one()
             return delivery["endpoint_snapshot"].format(tenant_id=tenant), state.logical_event_id, canonical_json(body), attempt
 
     def deliver(self, job):
@@ -307,16 +316,28 @@ class Worker:
                 return False
             tenant = job["tenant_id"]
             delivery, approval = self.delivery_context(connection, request)
+            updated = run(connection, """
+                UPDATE ops_delivery_attempts SET finished_at = now(), http_status = :http, error_code = :code
+                WHERE tenant_id = :tenant AND delivery_id = :delivery AND id = :attempt
+                  AND job_attempt_id = :claimed AND finished_at IS NULL
+            """, tenant=tenant, delivery=delivery["id"], attempt=attempt, claimed=job["attempt_id"],
+                http=result.http_status, code=result.code)
+            if updated.rowcount != 1:
+                return False
             command = {"acknowledged": "acknowledge", "failed": "fail", "unknown": "outcome_unknown"}[result.status]
+            if result.status == "failed" and run(connection, """
+                SELECT EXISTS (
+                    SELECT FROM ops_delivery_attempts WHERE tenant_id = :tenant AND delivery_id = :delivery
+                      AND error_code = ANY(:codes)
+                )
+            """, tenant=tenant, delivery=delivery["id"], codes=list(UNCERTAIN_ATTEMPT_CODES)).scalar_one():
+                # A later refusal says nothing about an earlier unacknowledged send.
+                command = "outcome_unknown"
             status = transition_delivery(delivery["status"], command)
             run(connection, """
                 UPDATE ops_deliveries SET status = :status, acknowledged_at = CASE WHEN :status = 'acknowledged' THEN now() END
                 WHERE tenant_id = :tenant AND id = :id
             """, status=status, tenant=tenant, id=delivery["id"])
-            run(connection, """
-                UPDATE ops_delivery_attempts SET finished_at = now(), http_status = :http, error_code = :code
-                WHERE tenant_id = :tenant AND id = :attempt AND job_attempt_id = :claimed
-            """, tenant=tenant, attempt=attempt, claimed=job["attempt_id"], http=result.http_status, code=result.code)
             if result.retry and job["attempt_count"] < job["max_attempts"]:
                 delay = min(8, 2 ** (job["attempt_count"] - 1)) * random.uniform(0.75, 1.25)
                 self.finish(connection, job, "queued", result.code, delay=delay)

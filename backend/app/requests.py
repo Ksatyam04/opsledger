@@ -12,9 +12,9 @@ from backend.app.access import (
 )
 from backend.app.canonical import canonical_sha256
 from backend.app.db import run
-from backend.app.transitions import RequestBinding, TransitionError, decide_approval
+from backend.app.transitions import RequestBinding, TransitionError, cancel_request, decide_approval, transition_request
 from backend.app.workflow_values import (
-    Digest, Note, Payload, RequestStatus, Revision, WireUUID, approval_state, enqueue, event,
+    Digest, Note, Payload, RequestStatus, Revision, RevisionInput, WireUUID, approval_state, enqueue, event,
     json_value, page, payload_error, receipt, receiver_body, request_state, require_row, save_state,
 )
 
@@ -164,14 +164,112 @@ def request_delivery(request: Request, tenant_id: UUID, request_id: UUID, db: Db
     with db.transaction() as connection:
         tenant_access(connection, request, tenant_id)
         find_request(connection, tenant_id, request_id)
-        row = run(connection, """
-            SELECT d.status, d.logical_event_id, d.acknowledged_at, j.result AS receipt, j.error_code
-            FROM ops_deliveries d
-            JOIN ops_step_executions s ON s.tenant_id = d.tenant_id AND s.request_id = d.request_id AND s.position = 3
-            JOIN job_runs j ON j.tenant_id = s.tenant_id AND j.id = s.job_id
-            WHERE d.tenant_id = :tenant AND d.request_id = :request
-        """, tenant=tenant_id, request=request_id).mappings().one_or_none()
-        return private_response(row)
+        return private_response(delivery_summary(connection, tenant_id, request_id))
+
+
+def delivery_summary(connection, tenant, request_id):
+    return run(connection, """
+        SELECT d.status, d.logical_event_id, d.acknowledged_at, j.result AS receipt, j.error_code,
+            (r.status = 'failed' AND (j.status = 'dead_letter' OR
+                (d.status = 'unknown' AND j.error_code IS NOT DISTINCT FROM 'RECEIVER_REJECTED'))) AS retryable
+        FROM ops_deliveries d
+        JOIN ops_requests r ON r.tenant_id = d.tenant_id AND r.id = d.request_id
+        JOIN ops_step_executions s ON s.tenant_id = d.tenant_id AND s.request_id = d.request_id AND s.position = 3
+        JOIN job_runs j ON j.tenant_id = s.tenant_id AND j.id = s.job_id
+        WHERE d.tenant_id = :tenant AND d.request_id = :request
+    """, tenant=tenant, request=request_id).mappings().one_or_none()
+
+
+def request_approval(connection, tenant, request_id):
+    return run(connection, """
+        SELECT * FROM ops_approvals WHERE tenant_id = :tenant AND request_id = :request FOR UPDATE
+    """, tenant=tenant, request=request_id).mappings().one_or_none()
+
+
+@router.post("/requests/{request_id}/cancel")
+def cancel(request: Request, tenant_id: UUID, request_id: UUID, data: RevisionInput, db: Db):
+    with db.transaction() as connection:
+        actor, _ = tenant_access(connection, request, tenant_id, CONTRIBUTORS, mutation=True)
+
+        def apply():
+            # Match the worker's job -> request lock order. Recheck the active
+            # job after locking the request in case a decision ran in between.
+            observed = find_request(connection, tenant_id, request_id)
+            job_id = observed["active_job_id"]
+            if job_id is not None:
+                run(connection, """
+                    SELECT id FROM job_runs WHERE tenant_id = :tenant AND id = :job FOR UPDATE
+                """, tenant=tenant_id, job=job_id).scalar_one()
+            submitted = find_request(connection, tenant_id, request_id, lock=True)
+            if submitted["active_job_id"] != job_id:
+                raise Problem(409, "REVISION_CONFLICT", "The request changed. Reload it before cancelling.")
+            approval = request_approval(connection, tenant_id, request_id)
+            delivery = delivery_summary(connection, tenant_id, request_id)
+            try:
+                state, next_approval = cancel_request(
+                    request_state(submitted), approval_state(approval) if approval else None,
+                    expected_revision=data.expected_revision, delivery_status=delivery["status"] if delivery else None,
+                )
+            except TransitionError as error:
+                raise Problem(409, error.code, "Cancellation is available only before dispatch. Reload the request.") from None
+            params = {"tenant": tenant_id, "request": request_id}
+            if next_approval and next_approval.status == "cancelled":
+                run(connection, """
+                    UPDATE ops_approvals SET status = 'cancelled', revision = :revision
+                    WHERE tenant_id = :tenant AND id = :id
+                """, tenant=tenant_id, id=approval["id"], revision=next_approval.revision)
+            if job_id is not None:
+                run(connection, """
+                    UPDATE job_attempts SET outcome = 'cancelled', finished_at = now()
+                    WHERE tenant_id = :tenant AND job_id = :job AND finished_at IS NULL
+                """, tenant=tenant_id, job=job_id)
+                run(connection, """
+                    UPDATE job_runs SET status = 'cancelled', lease_token = NULL, lease_expires_at = NULL, updated_at = now()
+                    WHERE tenant_id = :tenant AND id = :job AND status IN ('queued', 'running')
+                """, tenant=tenant_id, job=job_id)
+            run(connection, """
+                UPDATE ops_step_executions SET status = 'cancelled', finished_at = now()
+                WHERE tenant_id = :tenant AND request_id = :request AND status IN ('pending', 'running', 'waiting')
+            """, **params)
+            save_state(connection, tenant_id, state)
+            event(connection, tenant_id, request_id, "request.cancelled")
+            audit(connection, tenant_id, actor, "request.cancelled", "request", request_id)
+            updated = find_request(connection, tenant_id, request_id)
+            return {key: updated[key] for key in REQUEST_FIELDS.split(", ")}
+
+        return idempotent(connection, request, tenant_id, actor, f"request.cancel:{request_id}",
+                          data.model_dump(mode="json"), 200, apply)
+
+
+@router.post("/requests/{request_id}/retry", status_code=202)
+def retry(request: Request, tenant_id: UUID, request_id: UUID, data: RevisionInput, db: Db):
+    with db.transaction() as connection:
+        actor, _ = tenant_access(connection, request, tenant_id, OWNERS, mutation=True)
+
+        def apply():
+            submitted = find_request(connection, tenant_id, request_id, lock=True)
+            approval = request_approval(connection, tenant_id, request_id)
+            delivery = delivery_summary(connection, tenant_id, request_id)
+            try:
+                state = transition_request(
+                    request_state(submitted), "retry", approval=approval_state(approval) if approval else None,
+                    delivery_status=delivery["status"] if delivery else None,
+                    expected_revision=data.expected_revision, recoverable=bool(delivery and delivery["retryable"]),
+                )
+            except TransitionError as error:
+                raise Problem(409, error.code, "Retry requires a recoverable delivery and the current request revision.") from None
+            job = enqueue(connection, tenant_id, request_id, actor, "ops.deliver")
+            run(connection, """
+                UPDATE ops_step_executions SET job_id = :job, status = 'pending', finished_at = NULL, error_code = NULL
+                WHERE tenant_id = :tenant AND request_id = :request AND position = 3
+            """, tenant=tenant_id, request=request_id, job=job)
+            save_state(connection, tenant_id, state, job)
+            event(connection, tenant_id, request_id, "delivery.retry_requested")
+            audit(connection, tenant_id, actor, "delivery.retry_requested", "request", request_id)
+            return receipt(job, request_id)
+
+        return idempotent(connection, request, tenant_id, actor, f"request.retry:{request_id}",
+                          data.model_dump(mode="json"), 202, apply)
 
 
 @router.get("/approvals")
@@ -197,10 +295,13 @@ def decision(request: Request, tenant_id: UUID, approval_id: UUID, data: Decisio
 
         def apply():
             params = {"tenant": tenant_id, "approval": approval_id}
+            request_id = require_row(run(connection, """
+                SELECT request_id FROM ops_approvals WHERE tenant_id = :tenant AND id = :approval
+            """, **params).scalar_one_or_none(), "APPROVAL_NOT_FOUND", "Approval was not found.")
+            submitted = find_request(connection, tenant_id, request_id, lock=True)
             approval = require_row(run(connection, """
                 SELECT * FROM ops_approvals WHERE tenant_id = :tenant AND id = :approval FOR UPDATE
             """, **params).mappings().one_or_none(), "APPROVAL_NOT_FOUND", "Approval was not found.")
-            submitted = find_request(connection, tenant_id, approval["request_id"], lock=True)
             expected = RequestBinding(submitted["id"], data.workflow_version_id, data.payload_sha256)
             if canonical_sha256(submitted["payload"]) != submitted["payload_sha256"]:
                 raise Problem(409, "APPROVAL_BINDING_MISMATCH", "The submitted payload hash does not match.")

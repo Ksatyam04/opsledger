@@ -39,3 +39,9 @@ The vertical slice uses polling to read persisted progress. The SSE and operator
 The API draft describes confirmation as a generic job receipt and mentions an error-file ID. The specification requires a durable result for the entire selected set and a downloadable error report. Confirmation synchronously commits that set and returns its row-to-request links. Each request then proceeds through its own durable validation job. Download errors through the tenant import route, generated from immutable row numbers and safe error codes. This avoids storing a second copy of the report.
 
 Canonicalize selection order inside the shared import lock. Keep the final result with the import for its lifetime so cross-editor replays survive the separate actor receipt lifecycle. Reusing an identical uploaded file in the same tenant and workflow version points to its existing review or result. Validation remains bound to the version chosen at upload even if an owner later publishes another version.
+
+## 2026-12-07 O06 dispatch and retry boundaries
+
+Use the committed preparation transaction as the cancellation cutoff. The worker cannot atomically coordinate cancellation with socket writes or determine whether an expired prepared attempt reached the receiver. A queued or claimed first delivery can still be cancelled before preparation. A later HTTP refusal preserves the unknown outcome of an earlier ambiguous send.
+
+The product specification calls for five delivery attempts and the shared queue defaults to three. Set new delivery jobs to five claims, keeping the existing validation budget and the limits on already-persisted jobs. The stored lease interval bounds takeover after an abandoned claim. HTTP failures use persisted backoff. Exhaustion allows a new, explicitly authorized job to reuse the original delivery. Keep its attempt history on the same delivery across jobs. The existing schema and grants cover these transitions.

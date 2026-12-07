@@ -921,9 +921,13 @@
                   "logical_event_id": {"type": "string", "format": "uuid"},
                   "acknowledged_at": {"type": ["string", "null"], "format": "date-time"},
                   "receipt": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/ReceiverReceipt"}]},
-                  "error_code": {"type": ["string", "null"]}
+                  "error_code": {"type": ["string", "null"]},
+                  "retryable": {
+                    "type": "boolean",
+                    "description": "The request is eligible for a fresh owner-triggered retry job under the same event ID."
+                  }
                 },
-                "required": ["status", "logical_event_id", "acknowledged_at", "receipt", "error_code"]
+                "required": ["status", "logical_event_id", "acknowledged_at", "receipt", "error_code", "retryable"]
               }
             ]}}}
           },
@@ -957,7 +961,7 @@
         "summary": "Cancel unsent work if transition permits; never reverse committed delivery",
         "responses": {
           "200": {
-            "description": "Cancel unsent work if transition permits; never reverse committed delivery",
+            "description": "The request was cancelled before a dispatch attempt was committed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1020,7 +1024,7 @@
         "summary": "Retry recoverable delivery with same logical event and unchanged payload",
         "responses": {
           "202": {
-            "description": "Retry recoverable delivery with same logical event and unchanged payload",
+            "description": "A new delivery job was queued for the original event and approved payload.",
             "content": {
               "application/json": {
                 "schema": {

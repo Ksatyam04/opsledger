@@ -29,6 +29,7 @@ export type Step = {
 };
 export type Delivery = {
   status: string; logical_event_id: string; acknowledged_at: string | null; error_code: string | null;
+  retryable: boolean;
   receipt: { adjustment_id: string; receipt_id: string; units_after: number } | null;
 };
 export type Change = <T>(path: string, method: string, body?: object, multipartKey?: string) => Promise<T>;

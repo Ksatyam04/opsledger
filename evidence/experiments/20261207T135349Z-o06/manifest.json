@@ -1,0 +1,126 @@
+{
+  "task": "O06",
+  "recorded_at_utc": "2026-12-07T13:53:49Z",
+  "base_commit": "637f56fd34233628de57039f0f449d62d4ac51fe",
+  "revision_under_test": "Local O06 working tree",
+  "environment": {
+    "os": "Windows x64 10.0.26300.0",
+    "python": "3.12.10",
+    "node": "24.18.0",
+    "npm": "11.16.0",
+    "psql": "17.12",
+    "postgresql": "17.12",
+    "postgresql_endpoint": "127.0.0.1:5433",
+    "browser": "Microsoft Edge 158.0.4370.61",
+    "fixture": "Synthetic accounts, inventory and requests in uniquely named disposable schemas"
+  },
+  "command": "$env:OPSLEDGER_O06_EVIDENCE = '1'; .\\.venv\\Scripts\\python.exe -B -m scripts.project test",
+  "exit_code": 0,
+  "tests": 50,
+  "o06_tests": 8,
+  "suite_elapsed_seconds": 57.688,
+  "scenario_parameters": {
+    "stock_units": 20,
+    "delta": 3,
+    "socket_timeout_seconds": 1.5,
+    "lease_expiry": "Move only the fixture's persisted lease deadline into the past.",
+    "retry_clock": "Allow the first real scheduled retry to elapse; advance later scheduled times only for the exhaustion case and simulated key fault.",
+    "rng": "Production jitter and random synthetic IDs. Fault ordering uses events or barriers."
+  },
+  "scenarios": [
+    {
+      "scenario": "cancel_before_dispatch",
+      "request_id": "b829474d-dc4f-4bbc-a99c-22e49a8dcd89",
+      "event_id": "ddcfa5f0-c810-4394-b94f-f04ad228a719",
+      "terminal": "cancelled",
+      "receipts": 0,
+      "adjustments": 0,
+      "elapsed_s": 0.313
+    },
+    {
+      "scenario": "dispatch_before_cancel",
+      "request_id": "feea1066-585a-479f-9481-4898e70f21f6",
+      "event_id": "0bc86c66-7e9f-4fe6-a045-e2d3650e93b9",
+      "terminal": "succeeded",
+      "receipts": 1,
+      "adjustments": 1,
+      "elapsed_s": 0.281
+    },
+    {
+      "scenario": "decision_race",
+      "request_id": "9d24e8ea-57cd-4e76-bebe-d7d3521bdac0",
+      "event_id": "8d29a56f-eba8-489b-8059-d6753b2db9f0",
+      "winner": "reject",
+      "statuses": {
+        "approve": 409,
+        "reject": 200,
+        "cancel": 409
+      },
+      "terminal": "rejected",
+      "receipts": 0,
+      "adjustments": 0,
+      "elapsed_s": 0.187
+    },
+    {
+      "scenario": "commit_then_timeout",
+      "request_id": "6b4ec813-df21-4ef1-bf9c-cfec70bcf958",
+      "event_id": "dcc736ef-c024-4155-8589-22d414515c59",
+      "attempts": [
+        "timeout",
+        200
+      ],
+      "persisted_retry_delay_s": 1.09979,
+      "receipts": 1,
+      "adjustments": 1,
+      "units": 23,
+      "terminal": "succeeded",
+      "elapsed_s": 2.89
+    },
+    {
+      "scenario": "lease_before_send",
+      "request_id": "980bb2a0-e09d-47a5-9d83-aa02126c8c0f",
+      "event_id": "f4be4051-ced7-4a6f-8295-257482c83e41",
+      "outcomes": [
+        "lease_expired",
+        "succeeded"
+      ],
+      "receipts": 1,
+      "adjustments": 1,
+      "units": 23,
+      "terminal": "succeeded",
+      "elapsed_s": 0.281
+    },
+    {
+      "scenario": "lease_after_send",
+      "request_id": "99db8de9-0405-407f-8fad-217f6b895045",
+      "event_id": "f0d9037d-9fe4-45c1-ad39-8b418ad3044f",
+      "outcomes": [
+        "lease_expired",
+        "succeeded"
+      ],
+      "receipts": 1,
+      "adjustments": 1,
+      "units": 26,
+      "terminal": "succeeded",
+      "elapsed_s": 0.25
+    },
+    {
+      "scenario": "dead_letter_retry",
+      "request_id": "adca347e-50bb-4652-aebf-3c220338bca9",
+      "event_id": "27710477-d2e5-400e-9a36-6afae80f4aa7",
+      "automatic_claims": 5,
+      "operator_sends": 1,
+      "receipts": 1,
+      "adjustments": 1,
+      "units": 23,
+      "terminal": "succeeded",
+      "elapsed_s": 0.641
+    }
+  ],
+  "additional_checks": [
+    "Definitive insufficient stock yielded HTTP 422, zero effects and no retry.",
+    "Playwright authenticated an owner, reopened an unknown delivery, retried after a 401 and verified the persisted acknowledgment. It also cancelled an awaiting request and verified that state after reload.",
+    "Retry authorization, CSRF, stale revision, viewer denial and cross-tenant denial were tested through HTTP."
+  ],
+  "scope": "Local recovery verification with disposable test fixtures. Throughput and production reliability measurements belong to the later release gates."
+}

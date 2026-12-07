@@ -33,13 +33,14 @@ from scripts.project import configured_logins
 
 
 @contextmanager
-def http_server(application, db):
+def http_server(application, db, *, wrap=None):
     with socket.socket() as listener:
         listener.bind((HOST, 0))
         listener.listen()
         with patch.dict(application.dependency_overrides, {application_database: lambda: db}):
             server = uvicorn.Server(uvicorn.Config(
-                application, access_log=False, log_level="critical", proxy_headers=False,
+                wrap(application) if wrap else application,
+                access_log=False, log_level="critical", proxy_headers=False,
             ))
             thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
             thread.start()
@@ -57,7 +58,9 @@ def http_server(application, db):
                     raise RuntimeError("O04 loopback server failed to stop")
 
 
-class WorkflowGate(unittest.TestCase):
+class WorkflowFixture:
+    schema_prefix = "opsledger_o04_"
+
     @classmethod
     def setUpClass(cls):
         logins = configured_logins(local_settings())
@@ -66,7 +69,7 @@ class WorkflowGate(unittest.TestCase):
         runtime_engine = make_engine(login)
         cls.addClassCleanup(owner_engine.dispose)
         cls.addClassCleanup(runtime_engine.dispose)
-        schema = "opsledger_o04_" + uuid4().hex
+        schema = cls.schema_prefix + uuid4().hex
         identifier = owner_engine.dialect.identifier_preparer.quote_identifier(schema)
         with owner_engine.begin() as connection:
             connection.exec_driver_sql(f"CREATE SCHEMA {identifier}")
@@ -90,12 +93,12 @@ class WorkflowGate(unittest.TestCase):
         # still enforces the real limits on every request in this scenario.
         self.enterContext(patch.dict(attempts, {name: deque() for name in attempts}))
 
-    def make_worker(self):
+    def make_worker(self, *, port=None, timeout=5, key=None):
         def transport(endpoint, key, tenant, event_id, body):
             # Keep the production destination contract while isolating the test listener.
-            endpoint = f"http://{HOST}:{self.receiver_port}{urlsplit(endpoint).path}"
-            return send_adjustment(endpoint, key, tenant, event_id, body)
-        return Worker(self.db, self.key.encode("ascii"), transport=transport)
+            endpoint = f"http://{HOST}:{port or self.receiver_port}{urlsplit(endpoint).path}"
+            return send_adjustment(endpoint, key, tenant, event_id, body, timeout=timeout)
+        return Worker(self.db, key or self.key.encode("ascii"), transport=transport)
 
     def expect(self, outcome, status, code=None):
         actual, result = outcome
@@ -104,11 +107,11 @@ class WorkflowGate(unittest.TestCase):
             self.assertEqual(result["code"], code)
         return result
 
-    def register(self, label):
+    def register(self, label, *, password=None):
         browser = Browser(self.api_port)
         email = f"{label}-{uuid4().hex}@opsledger.example"
         browser.refresh()
-        user = self.expect(browser.call("POST", "/auth/register", {"email": email, "password": token_urlsafe(20)}),
+        user = self.expect(browser.call("POST", "/auth/register", {"email": email, "password": password or token_urlsafe(20)}),
                            201)["user"]["id"]
         browser.refresh()
         return browser, user, email
@@ -173,6 +176,8 @@ class WorkflowGate(unittest.TestCase):
                                       summary["payload"]["reason"], summary["payload"]["sku"], units))
         return summary
 
+
+class WorkflowGate(WorkflowFixture, unittest.TestCase):
     def test_postgresql_worker_and_receiver_journey(self):
         owner, owner_id, owner_email = self.register("owner")
         editor, editor_id, editor_email = self.register("editor")

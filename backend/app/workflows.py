@@ -10,7 +10,7 @@ from backend.app.access import (
 from backend.app.canonical import canonical_sha256
 from backend.app.db import run
 from backend.app.workflow_values import (
-    CONTRACT, DESTINATION_TEMPLATE, KEY_VERSION, SECRET_REF, Definition, Name, Note, Revision,
+    CONTRACT, DESTINATION_TEMPLATE, KEY_VERSION, SECRET_REF, Definition, Name, Note, RevisionInput,
     json_value, page, require_row,
 )
 
@@ -31,10 +31,6 @@ class WorkflowInput(StrictBody):
     name: Name
     description: Note = ""
     definition: Definition
-
-
-class RevisionInput(StrictBody):
-    expected_revision: Revision
 
 
 class DraftInput(RevisionInput):
