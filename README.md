@@ -84,7 +84,7 @@ Run smoke in another terminal while the API is running.
 | `migrate-check` | Read-only check of the applied Alembic head. Connects as the runtime login to verify schema grants, active tenant policies, and that inventory is invisible without a tenant context. |
 | `serve` | Starts the API on `127.0.0.1:8101` by default. `GET /health/live` checks HTTP liveness. `GET /health/ready` returns 503 if the application database probe fails. |
 | `smoke` | Checks both health routes over real HTTP and exits nonzero if either route is unreachable or unhealthy. |
-| `test` | Builds the current frontend, then runs backend unit tests, loopback PostgreSQL and HTTP integration tests, and Playwright journeys against the real API. The O09 journey submits, approves, recovers, and imports at 390, 768, and 1440 px and reads the resulting report. Synthetic fixtures use disposable schemas inside `opsledger_dev`. |
+| `test` | Builds the current frontend, then runs backend unit tests, loopback PostgreSQL and HTTP integration tests, and Playwright journeys against the real API. O10 adds runtime-role isolation, twenty-client submission and receiver races, and a native PostgreSQL archive drill. Synthetic fixtures use disposable schemas inside `opsledger_dev`. |
 | `verify` | Runs the frontend tests, the full `test` gate, native and authenticated database checks, and the read-only development migration check. Writes exit codes and lock hashes under ignored `.cache/verification/`. |
 
 ### Run the database-free tests
@@ -123,6 +123,8 @@ The reference implementation is AI-assisted.
 ## Project documentation
 
 - [Architecture](docs/architecture.md)
+- [Backup and restore drill](docs/backup-restore.md)
 - [Product specification](SPEC.md)
 - [Acceptance criteria](ACCEPTANCE.md)
+- [O10 security, concurrency and recovery evidence](docs/o10-release-gates.md)
 - [Latest test results](docs/test-results.md)

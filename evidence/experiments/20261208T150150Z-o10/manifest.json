@@ -1,0 +1,91 @@
+{
+  "task": "O10",
+  "recorded_at_utc": "2026-12-08T15:01:50Z",
+  "outcome": "checkpoint",
+  "base_commit": "3f2cc12a6000135dc3787c0f7b8d3f5e3be4a71b",
+  "source": "OpsLedger working tree",
+  "environment": {
+    "os": "Windows x64 10.0.26300.0",
+    "python": "3.12.10",
+    "node": "24.18.0",
+    "npm": "11.16.0",
+    "psql": "17.12",
+    "postgresql": "17.12",
+    "postgresql_endpoint": "127.0.0.1:5433",
+    "browser": "Microsoft Edge 158.0.4370.61",
+    "fixture": "Synthetic users, tenants, requests, stock and CSV bytes in disposable schemas"
+  },
+  "checks": [
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project test",
+      "exit_code": 0,
+      "passed": 67,
+      "o10_tests": 4,
+      "suite_elapsed_seconds": 151.847
+    },
+    {"command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project doctor", "exit_code": 0},
+    {"command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project db-check", "exit_code": 0},
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project migrate-check",
+      "exit_code": 1,
+      "result": "MIGRATION_REQUIRED on the existing development schema"
+    }
+  ],
+  "runtime_role": {
+    "table_owner": false,
+    "bypass_rls": false,
+    "cross_tenant_reference_sqlstate": "23503",
+    "wrong_tenant_write_sqlstate": "42501",
+    "foreign_guessed_id_http_status": 404,
+    "foreign_sse_cursor": "resync_required"
+  },
+  "focused_repetitions": {
+    "command_prefix": ".\\.venv\\Scripts\\python.exe -B -m unittest -q",
+    "selectors": [
+      "backend.integration.test_o10.SecurityAndConcurrencyGate",
+      "backend.integration.test_o06.RecoveryGate.test_receiver_commit_before_real_timeout_recovers_one_effect",
+      "backend.integration.test_o06.RecoveryGate.test_reclaim_before_send_and_fence_late_completion_after_send",
+      "backend.integration.test_o06.RecoveryGate.test_concurrent_approve_reject_cancel_have_single_winner",
+      "backend.integration.test_o06.RecoveryGate.test_cancel_wins_before_prepare_and_loses_after_prepare",
+      "backend.integration.test_o06.RecoveryGate.test_transient_errors_dead_letter_and_owner_retry_is_idempotent"
+    ],
+    "tests_per_run": 8,
+    "additional_exit_codes": [0, 0, 0, 0, 0, 0, 0, 0, 0]
+  },
+  "concurrency": {
+    "submission_clients": 20,
+    "submission_http_202": 20,
+    "committed_requests": 1,
+    "validation_jobs": 1,
+    "submitted_events": 1,
+    "idempotency_records": 1,
+    "changed_submission_http_status": 409,
+    "receiver_clients": 20,
+    "receiver_http_200": 20,
+    "receiver_receipts_for_duplicate_event": 1,
+    "adjustments_for_duplicate_event": 1,
+    "changed_event_http_status": 409,
+    "distinct_credit_balances": [25, 27],
+    "distinct_competing_debit_statuses": [200, 422],
+    "final_balance_after_distinct_events": 7
+  },
+  "restore": {
+    "target": "Vacant disposable schema on the existing database",
+    "revision": "0006_live_activity",
+    "request_id": "7e16635a-91c0-4e94-887d-e323b39a5067",
+    "version_id": "f570a4a0-8ae3-4d90-a56f-0b80a2389c1c",
+    "logical_event_id": "6250e554-90ba-437e-95e1-323abdbaf469",
+    "receiver_receipt_id": "e16555bd-2047-4001-b674-6d75dfee87c3",
+    "export_sha256": "7616becf1483a55b14a9e50d4a8948c0b16504cdef3d5459d23bf9e503b8af01",
+    "stock_before_and_after_original_adjustment": [20, 23],
+    "stock_after_restored_receiver_replay": 23,
+    "fresh_database_status": "Pending",
+    "reason": "The configured roles lack CREATEDB and only the existing development database is available for the project."
+  },
+  "files": [
+    "backend/integration/test_o10.py",
+    "docs/architecture.md",
+    "docs/backup-restore.md",
+    "docs/o10-release-gates.md"
+  ]
+}

@@ -9,12 +9,12 @@ from sqlalchemy import URL, create_engine, text
 from backend.app.native import DB_NAME, DB_PORT, HOST, FoundationError, database_login, local_settings
 
 
-def make_engine(login):
+def make_engine(login, *, database=DB_NAME):
     if os.environ.get("PGSERVICE"):
         raise FoundationError("DB_CONFIG_INVALID: use the project database settings without PGSERVICE")
     url = URL.create(
         "postgresql+psycopg", username=login.role, password=login.password,
-        host=HOST, port=DB_PORT, database=DB_NAME,
+        host=HOST, port=DB_PORT, database=database,
     )
     return create_engine(
         url, hide_parameters=True, pool_pre_ping=True,
