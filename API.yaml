@@ -1805,7 +1805,8 @@
       ],
       "post": {
         "operationId": "createExport",
-        "summary": "Export authorized filtered queue; neutralize spreadsheet formulas",
+        "summary": "Queue a filtered request or audit CSV for the authenticated member",
+        "description": "The worker selects current rows with the same filters as the source view. Audit exports accept date filters only. Request exports include all matching pages, up to 10,000 rows and 8 MiB. Exports that exceed either limit fail with EXPORT_TOO_LARGE. Poll the job and use resource_id to download the immutable CSV.",
         "responses": {
           "202": {
             "description": "Export authorized filtered queue; neutralize spreadsheet formulas",
@@ -1849,17 +1850,17 @@
                     ]
                   },
                   "status": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
+                    "enum": ["queued", "running", "awaiting_approval", "succeeded", "rejected", "failed", "cancelled", null]
                   },
+                  "q": {"type": ["string", "null"], "maxLength": 100},
+                  "workflow_version_id": {"type": ["string", "null"], "format": "uuid"},
+                  "submitted_by": {"type": ["string", "null"], "format": "uuid"},
                   "created_from": {
-                    "type": "string",
+                    "type": ["string", "null"],
                     "format": "date-time"
                   },
                   "created_to": {
-                    "type": "string",
+                    "type": ["string", "null"],
                     "format": "date-time"
                   }
                 },
@@ -1870,6 +1871,26 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/exports/{export_id}/download": {
+      "parameters": [
+        {"name": "tenant_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+        {"name": "export_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      ],
+      "get": {
+        "operationId": "downloadExport",
+        "summary": "Download the requesting member's generated CSV",
+        "description": "Completed exports are downloadable for 24 hours. String cells that can start spreadsheet formulas are neutralized and numeric deltas retain their sign. Unavailable, foreign and expired export IDs return 404.",
+        "responses": {
+          "200": {
+            "description": "Private UTF-8 CSV attachment",
+            "headers": {"Content-Disposition": {"schema": {"type": "string"}}},
+            "content": {"text/csv": {"schema": {"type": "string", "format": "binary"}}}
+          },
+          "default": {"$ref": "#/components/responses/Problem"}
+        },
+        "x-roles": ["owner", "editor", "viewer"]
       }
     },
     "/api/v1/tenants/{tenant_id}/metrics": {
@@ -1932,7 +1953,8 @@
       ],
       "get": {
         "operationId": "getOpsJob",
-        "summary": "Read durable job",
+        "summary": "Read a durable job status",
+        "description": "Export job status is visible to the requesting member only. Responses carry safe status fields without the queued payload.",
         "responses": {
           "200": {
             "description": "Read durable job",
@@ -1970,6 +1992,7 @@
       "get": {
         "operationId": "opsEvents",
         "summary": "Receive tenant-authorized event stream and resync signal",
+        "description": "A new connection receives a ready frame with the current watermark. Reconnecting with a valid cursor replays up to 1,000 later changes in ascending ID order, followed by ready. Old and foreign cursors receive resync_required with the current watermark. Change frames carry a topic and request ID. Access is checked every poll and access_ended closes a stream whose session or membership was revoked.",
         "responses": {
           "200": {
             "description": "Receive tenant-authorized event stream and resync signal",
@@ -1993,6 +2016,12 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/LastEventId"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Resume cursor for a new EventSource instance. Last-Event-ID takes precedence.",
+            "schema": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,18})$"}
           }
         ]
       }

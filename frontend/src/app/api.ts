@@ -1,5 +1,6 @@
-﻿import { useEffect, useRef, useState } from "react";
+﻿import { useContext, useEffect, useRef, useState } from "react";
 import type { LoadState } from "../components/states";
+import { LiveContext } from "./live";
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -63,13 +64,16 @@ export function useMutation() {
 }
 
 export function useResource<T>(
-  scope: string, load: () => Promise<T>, poll: boolean | ((data: T) => boolean) = false,
+  scope: string, load: () => Promise<T>, poll: boolean | "live" | ((data: T) => boolean) = false,
 ): [LoadState<T>, () => void] {
   const latest = useRef(load);
   latest.current = load;
   const pollWhile = useRef(poll);
   pollWhile.current = poll;
-  const canPoll = poll !== false;
+  const live = useContext(LiveContext);
+  const revision = poll === "live" ? live.revision : 0;
+  const canPoll = poll === "live" ? !live.connected : poll !== false;
+  const interval = poll === "live" ? 5000 : 2000;
   const [generation, setGeneration] = useState(0);
   const [snapshot, setSnapshot] = useState<{ scope: string; state: LoadState<T> }>();
   const refresh = () => setGeneration((value) => value + 1);
@@ -90,12 +94,12 @@ export function useResource<T>(
           ? { kind: "forbidden", message }
           : { kind: "error", message, retry: refresh } });
       } finally {
-        if (active && continuePolling) timer = window.setTimeout(read, 2000);
+        if (active && continuePolling) timer = window.setTimeout(read, interval);
       }
     }
     void read();
     return () => { active = false; window.clearTimeout(timer); };
-  }, [scope, generation, canPoll]);
+  }, [scope, generation, canPoll, interval, revision]);
   return [snapshot?.scope === scope ? snapshot.state : { kind: "loading" }, refresh];
 }
 

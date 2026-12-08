@@ -168,7 +168,7 @@ class PostgreSQLGate(unittest.TestCase):
             safe = run(connection, """
                 SELECT NOT (r.rolsuper OR r.rolbypassrls OR r.rolcreatedb OR r.rolcreaterole)
                     AND NOT has_schema_privilege(n.oid, 'CREATE')
-                    AND count(*) FILTER (WHERE c.relrowsecurity AND c.relforcerowsecurity) = 22
+                    AND count(*) FILTER (WHERE c.relrowsecurity AND c.relforcerowsecurity) = 23
                     AND bool_and(NOT pg_has_role(c.relowner, 'MEMBER'))
                 FROM pg_roles r CROSS JOIN pg_namespace n JOIN pg_class c ON c.relnamespace = n.oid
                 WHERE r.rolname = current_user AND n.nspname = :schema AND c.relkind = 'r'

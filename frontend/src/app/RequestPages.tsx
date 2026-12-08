@@ -1,9 +1,10 @@
 ﻿import { useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { AdjustmentForm } from "../features/requests/AdjustmentForm";
-import { RequestQueue, type RequestPage } from "../features/requests/RequestQueue";
+import { filterKeys, RequestQueue, type RequestPage } from "../features/requests/RequestQueue";
 import { EmptyState, LoadPanel, type LoadState } from "../components/states";
 import { allPages, api, errorMessage, useResource, type Page } from "./api";
+import { ExportAction } from "./ActivityPages";
 import { ActionForm, text } from "./SetupPages";
 import type { Approval, Change, Delivery, Identity, Item, Membership, OpsRequest, RequestDetailRecord, Step, WorkflowWithVersions } from "./productTypes";
 
@@ -44,9 +45,9 @@ function versionIndex(workflows: WorkspaceProps["workflows"]) {
     ] as const)) : []);
 }
 
-export function QueuePage({ path, root, member, identity, workflows }: WorkspaceProps) {
+export function QueuePage({ path, root, member, identity, workflows, change }: WorkspaceProps) {
   const [params] = useSearchParams();
-  const [query] = useResource(path + "/requests?" + params, () => api<QueueResponse>(path + "/requests?" + params), true);
+  const [query] = useResource(path + "/requests?" + params, () => api<QueueResponse>(path + "/requests?" + params), "live");
   const [members] = useResource(path + "/memberships", () => allPages<Membership>(path + "/memberships"));
   const versions = versionIndex(workflows);
   const state: LoadState<RequestPage> = query.kind === "ready" ? { kind: "ready", data: {
@@ -58,7 +59,12 @@ export function QueuePage({ path, root, member, identity, workflows }: Workspace
       lastEvent: row.last_event && (eventLabels[row.last_event] ?? row.last_event),
     })), nextCursor: query.data.next_cursor ?? undefined, previousCursor: query.data.previous_cursor ?? undefined,
   } } : query;
+  const filters = Object.fromEntries(filterKeys.flatMap((key) => {
+    const value = params.get(key);
+    return value === null ? [] : [[key, value]];
+  }));
   return <RequestQueue role={member.role} state={state} asOf={Date.now()} newAdjustment={root + "/requests/new"}
+    exportAction={<ExportAction key={JSON.stringify(filters)} path={path} change={change} kind="requests" filters={filters} />}
     importCsv={root + "/imports"}
     requestHref={(id) => root + "/requests/" + id}
     workflows={Array.from(versions, ([id, version]) => ({ id, label: version.name + " v" + version.number }))}
@@ -99,7 +105,7 @@ export function ApprovalInbox({ path, root, identity }: WorkspaceProps) {
     return Promise.all(approvals.items.map(async (approval) => ({
       approval, request: await api<OpsRequest>(path + "/requests/" + approval.request_id),
     })));
-  }, true);
+  }, "live");
   return <div className="page">
     <h1>Approvals</h1>
     <LoadPanel state={state} resource="approvals">{(items) => items.length
@@ -147,7 +153,7 @@ export function RequestDetail({ id, path, root, member, identity, change }: Work
     ]);
     const approval = approvals?.items.find(({ status }) => status === "pending");
     return { request, steps: steps.items, delivery, approval };
-  }, true);
+  }, "live");
   return <div className="page">
     <Link to={typeof returnTo === "string" && (returnTo === queue || returnTo.startsWith(queue + "?")) ? returnTo : queue}>
       Back to requests

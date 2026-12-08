@@ -1,0 +1,68 @@
+{
+  "task": "O08",
+  "base_commit": "d70d6c684e415f5e0f0fabe78e7ef1895ed4fa17",
+  "source": "OpsLedger working tree",
+  "environment": {
+    "os": "Windows x64 10.0.26300.0",
+    "python": "3.12.10",
+    "node": "24.18.0",
+    "npm": "11.16.0",
+    "postgresql": "17.12",
+    "psql": "17.12",
+    "browser": "Microsoft Edge 158.0.4370.61",
+    "test_storage": "Disposable schemas on the existing 127.0.0.1:5433 service",
+    "data": "Synthetic fixtures"
+  },
+  "checks": [
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project doctor",
+      "exit_code": 0
+    },
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project db-check",
+      "exit_code": 0
+    },
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project test",
+      "exit_code": 0,
+      "passed": 60
+    },
+    {
+      "command": "npm.cmd --prefix frontend test",
+      "exit_code": 0,
+      "passed": 15
+    },
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m unittest backend.integration.test_o08 -v",
+      "exit_code": 0,
+      "passed": 6
+    },
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project migrate-check",
+      "exit_code": 1,
+      "result": "MIGRATION_REQUIRED on the preserved development schema"
+    }
+  ],
+  "scenario_results": {
+    "stream": "Ordered replay, stale and foreign cursor resync, polling fallback, and session or membership revocation verified.",
+    "inbox": "Recipient-level visibility, CSRF, and persisted read state verified.",
+    "exports": "Source row parity, immutable output, formula neutralization, ownership, expiry, size-limit failure, stale lease fencing, and member revocation verified.",
+    "migration": "Fresh head and upgrade from 0005_queue_history verified, including retained cursor and notification state."
+  },
+  "files": [
+    "backend/integration/test_o08.py",
+    "backend/migrations/versions/0006_live_activity.py",
+    "frontend/e2e/live-activity.js",
+    "docs/test-results.md"
+  ],
+  "browser": {
+    "capture_env": "OPSLEDGER_CAPTURE_BROWSER=1",
+    "viewports": [[390, 844], [768, 1024], [1440, 900], [1920, 1080]],
+    "surface": ["Notifications", "Activity"],
+    "storage": "Ignored local .cache/o08-browser/"
+  },
+  "limitations": [
+    "The development schema requires the documented migration before running the new feature on development data.",
+    "This gate covers correctness and browser behavior. Throughput, restore, and release review belong to later gates."
+  ]
+}

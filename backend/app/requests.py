@@ -43,6 +43,34 @@ class DecisionInput(StrictBody):
     note: Note | None = None
 
 
+REQUEST_FILTER = """
+    tenant_id = :tenant
+    AND (CAST(:status AS text) IS NULL OR status = :status)
+    AND (CAST(:version AS uuid) IS NULL OR workflow_version_id = :version)
+    AND (CAST(:submitter AS uuid) IS NULL OR submitted_by = :submitter)
+    AND (CAST(:created_from AS timestamptz) IS NULL OR created_at >= :created_from)
+    AND (CAST(:created_to AS timestamptz) IS NULL OR created_at <= :created_to)
+    AND (CAST(:query AS text) IS NULL OR strpos(lower(payload->>'sku'), lower(:query)) > 0
+         OR strpos(lower(payload->>'reason'), lower(:query)) > 0
+         OR strpos(CAST(id AS text), lower(:query)) > 0)
+"""
+
+
+def date_bounds(created_from, created_to):
+    if any(value is not None and value.utcoffset() is None for value in (created_from, created_to)):
+        raise Problem(422, "VALIDATION_FAILED", "Date filters require a time zone.")
+    if created_from is not None and created_to is not None and created_from > created_to:
+        raise Problem(422, "VALIDATION_FAILED", "The end of the date range must follow or equal its start.")
+    return {"created_from": created_from, "created_to": created_to}
+
+
+def request_filters(status, workflow_version_id, submitted_by, created_from, created_to, q):
+    return {
+        "status": status, "version": workflow_version_id, "submitter": submitted_by,
+        **date_bounds(created_from, created_to), "query": (q or "").strip() or None,
+    }
+
+
 def find_request(connection, tenant, request_id, *, lock=False):
     return require_row(run(connection, """
         SELECT * FROM ops_requests WHERE tenant_id = :tenant AND id = :request
@@ -58,14 +86,7 @@ def list_requests(
     created_from: datetime | None = None, created_to: datetime | None = None,
     q: Annotated[str | None, Query(max_length=100, pattern=DB_TEXT_PATTERN)] = None,
 ):
-    if any(value is not None and value.utcoffset() is None for value in (created_from, created_to)):
-        raise Problem(422, "VALIDATION_FAILED", "Date filters require a time zone.")
-    if created_from is not None and created_to is not None and created_from > created_to:
-        raise Problem(422, "VALIDATION_FAILED", "The end of the date range must follow or equal its start.")
-    filters = {
-        "status": status, "version": workflow_version_id, "submitter": submitted_by,
-        "created_from": created_from, "created_to": created_to, "query": (q or "").strip() or None,
-    }
+    filters = request_filters(status, workflow_version_id, submitted_by, created_from, created_to, q)
     scope = canonical_sha256([
         str(tenant_id), limit,
         *[value.isoformat() if isinstance(value, datetime)
@@ -84,15 +105,7 @@ def list_requests(
         rows = run(connection, f"""
             WITH matching AS NOT MATERIALIZED (
                 SELECT * FROM ops_requests
-                WHERE tenant_id = :tenant
-                  AND (CAST(:status AS text) IS NULL OR status = :status)
-                  AND (CAST(:version AS uuid) IS NULL OR workflow_version_id = :version)
-                  AND (CAST(:submitter AS uuid) IS NULL OR submitted_by = :submitter)
-                  AND (CAST(:created_from AS timestamptz) IS NULL OR created_at >= :created_from)
-                  AND (CAST(:created_to AS timestamptz) IS NULL OR created_at <= :created_to)
-                  AND (CAST(:query AS text) IS NULL OR strpos(lower(payload->>'sku'), lower(:query)) > 0
-                       OR strpos(lower(payload->>'reason'), lower(:query)) > 0
-                       OR strpos(CAST(id AS text), lower(:query)) > 0)
+                WHERE {REQUEST_FILTER}
             ), batch AS MATERIALIZED (
                 SELECT * FROM matching
                 WHERE CAST(:anchor_id AS uuid) IS NULL OR (created_at, id) {seek} (:anchor_time, :anchor_id)

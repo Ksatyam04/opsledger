@@ -4,13 +4,14 @@ from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 import json
 import random
-from time import sleep
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from backend.app.access import audit
 from backend.app.canonical import MAX_SAFE_INTEGER, canonical_json, canonical_sha256
 from backend.app.db import run
+from backend.app.exports import JOB_KIND, ExportError, build_export, expire_exports, export_member, publish_export
 from backend.app.import_jobs import publish_validation, validate_source
 from backend.app.imports import ImportFileError
 from backend.app.native import HOST
@@ -77,13 +78,17 @@ class Worker:
         self.key = key
         self.transport = transport
         self.worker_id = str(uuid4())
+        self.next_export_cleanup = 0
 
     def tick(self):
         # The dispatcher only reads tenant IDs. Domain queries bind one tenant.
         with self.db.transaction() as connection:
             tenants = run(connection, "SELECT id FROM tenants ORDER BY id").scalars().all()
         worked = False
+        cleanup = monotonic() >= self.next_export_cleanup
         for tenant in tenants:
+            if cleanup:
+                expire_exports(self.db, tenant)
             job = self.claim(tenant)
             if job:
                 worked = True
@@ -91,8 +96,12 @@ class Worker:
                     self.validate(job)
                 elif job["kind"] == "ops.import_validate":
                     self.validate_import(job)
+                elif job["kind"] == JOB_KIND:
+                    self.generate_export(job)
                 else:
                     self.deliver(job)
+        if cleanup:
+            self.next_export_cleanup = monotonic() + 60
         return worked
 
     def serve(self):
@@ -105,11 +114,11 @@ class Worker:
             bind_tenant(connection, tenant)
             job = run(connection, """
                 SELECT * FROM job_runs
-                WHERE tenant_id = :tenant AND kind IN ('ops.validate', 'ops.deliver', 'ops.import_validate')
+                WHERE tenant_id = :tenant AND kind IN ('ops.validate', 'ops.deliver', 'ops.import_validate', :export)
                   AND ((status = 'queued' AND available_at <= clock_timestamp())
                     OR (status = 'running' AND lease_expires_at <= clock_timestamp()))
                 ORDER BY available_at, created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
-            """, tenant=tenant).mappings().one_or_none()
+            """, tenant=tenant, export=JOB_KIND).mappings().one_or_none()
             if job is None:
                 return None
             if job["status"] == "running":
@@ -118,7 +127,7 @@ class Worker:
                     self.finish(connection, job, "dead_letter", "LEASE_EXPIRED")
                     if job["kind"] == "ops.import_validate":
                         publish_validation(connection, job, error="LEASE_EXPIRED")
-                    else:
+                    elif job["kind"] != JOB_KIND:
                         self.fail_request(connection, job, "LEASE_EXPIRED")
                     return None
             leased = run(connection, """
@@ -175,6 +184,23 @@ class Worker:
         return run(connection, """
             SELECT * FROM ops_requests WHERE tenant_id = :tenant AND id = :request AND active_job_id = :job FOR UPDATE
         """, tenant=job["tenant_id"], request=UUID(job["payload"]["request_id"]), job=job["id"]).mappings().one_or_none()
+
+    def generate_export(self, job):
+        try:
+            content, count = build_export(self.db, job)
+            code = None
+        except ExportError as error:
+            code = str(error)
+        with self.db.transaction() as connection:
+            if not self.current(connection, job):
+                return
+            if code is None and not export_member(connection, job["tenant_id"], job["requested_by"], lock=True):
+                code = "EXPORT_ACCESS_ENDED"
+            if code:
+                self.finish(connection, job, "failed", code)
+            else:
+                publish_export(connection, job, content)
+                self.finish(connection, job, "succeeded", result={"row_count": count})
 
     def step(self, connection, request, position, status, code=None):
         return run(connection, """

@@ -51,3 +51,9 @@ The product specification calls for five delivery attempts and the shared queue 
 The API draft described SKU search and a single forward cursor. The product and interface call for literal SKU, reason and ID search and Previous and Next. Use a fixed newest-first keyset order with a UUID tie-breaker. Use both directions with a query-scoped cursor. Earlier UUID-only queue links require a return to the first page. Status changes can move requests into or out of the live result set.
 
 The delivery contract already stored the frozen endpoint, destination revision and key reference. Add publication-time display fields in revision `0005_queue_history`. Older publications keep their stored routing and use null for display context that was never collected. A destination edit can rename or disable its record for future publications. Existing published versions continue using their frozen local receiver configuration. Destination key rotation remains an advanced gate.
+
+## O08 replay window and export ownership
+
+Use the persisted request events as tenant-scoped invalidation hints. The common contract leaves retention open. Use a replay window of 1,000 changes through the reconnect watermark and resync outside that window. Preserve historical rows for request and queue reads. Allocate IDs under a per-tenant transaction lock so a committed cursor can safely advance past earlier IDs. The notification inbox reads the submitter's decision rows directly under recipient-scoped authorization.
+
+Reuse the domain job endpoint and queue for asynchronous exports. A viewer may request an export, and an active member can download only their own completed exports. Apply the view's filters at worker execution and include all matching pages within the size limits. Store immutable CSV bytes for 24 hours in PostgreSQL with the existing file metadata and SHA-256. Apply the changes in a new migration to preserve the baseline DDL hashes and existing development rows.

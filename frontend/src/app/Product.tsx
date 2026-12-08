@@ -2,7 +2,9 @@
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
 import { EmptyState, LoadPanel } from "../components/states";
 import { allPages, ApiError, api, errorMessage, useMutation, useResource } from "./api";
+import { ActivityPage, NotificationsPage, useInbox } from "./ActivityPages";
 import { ImportDetail, ImportsPage } from "./ImportPages";
+import { LiveContext, useTenantStream } from "./live";
 import { WorkspaceShell } from "./WorkspaceShell";
 import { ActionForm, DraftPage, Input, InventoryPage, TeamPage, text, WorkflowHistory, WorkflowPage } from "./SetupPages";
 import { ApprovalInbox, NewRequest, QueuePage, RequestDetail } from "./RequestPages";
@@ -67,12 +69,14 @@ function SignOut({ action }: { action: () => Promise<void> }) {
   </div>;
 }
 
-function Workspace({ identity, member, change, signOut }: {
+function Workspace({ identity, member, change, signOut, connection }: {
   identity: Identity; member: Membership; change: Change; signOut: () => Promise<void>;
+  connection: string;
 }) {
   const navigate = useNavigate();
   const id = member.tenant_id;
   const path = "/tenants/" + id, root = "/workspaces/" + id;
+  const [inbox] = useInbox(path, null, 1);
   const [workflows, refresh] = useResource(path + "/workflows", async () => {
     const rows = await allPages<Workflow>(path + "/workflows");
     return Promise.all(rows.map(async (workflow) => ({
@@ -81,14 +85,21 @@ function Workspace({ identity, member, change, signOut }: {
   });
   const props = { identity, member, path, root, change, workflows };
   const owner = member.role === "owner";
+  if (inbox.kind === "forbidden") return <main className="ol"><div className="entry-page">
+    <EmptyState title="Workspace unavailable">You need an active membership to open this workspace. <Link to="/">Go to workspaces</Link></EmptyState>
+  </div></main>;
   return <WorkspaceShell role={member.role} tenant={{
     active: { id, label: member.tenant_name },
     choices: identity.memberships.map((entry) => ({ id: entry.tenant_id, label: entry.tenant_name })),
     onChange: (tenant) => navigate("/workspaces/" + tenant + "/requests"),
   }} links={{
     requests: root + "/requests", approvals: owner ? root + "/approvals" : undefined,
-    inventory: root + "/inventory", workflows: root + "/workflows", settings: root + "/settings",
-  }} account={<div className="actions account"><Link to="/">All workspaces</Link><SignOut action={signOut} /></div>}>
+    inventory: root + "/inventory", workflows: root + "/workflows", activity: root + "/activity", settings: root + "/settings",
+  }} notifications={{ to: root + "/notifications", unread: inbox.kind === "ready" ? inbox.data.unread_count : undefined }}
+    account={<div className="actions account">
+      <span className="live-state" role="status" aria-label="Live updates">{connection}</span>
+      <Link to="/">All workspaces</Link><SignOut action={signOut} />
+    </div>}>
     <Routes>
       <Route index element={<Navigate replace to="requests" />} />
       <Route path="requests" element={<QueuePage {...props} />} />
@@ -96,6 +107,8 @@ function Workspace({ identity, member, change, signOut }: {
       <Route path="requests/:requestId" element={<RequestRoute {...props} />} />
       <Route path="imports" element={<ImportsPage {...props} />} />
       <Route path="imports/:importId" element={<ImportRoute {...props} />} />
+      <Route path="notifications" element={<NotificationsPage {...props} />} />
+      <Route path="activity" element={<ActivityPage {...props} />} />
       <Route path="inventory" element={<InventoryPage path={path} owner={owner} change={change} />} />
       <Route path="workflows" element={<WorkflowPage {...props} state={workflows} owner={owner} refresh={refresh} />} />
       <Route path="workflows/:workflowId" element={<DraftRoute {...props} refresh={refresh} />} />
@@ -104,6 +117,13 @@ function Workspace({ identity, member, change, signOut }: {
       <Route path="*" element={<EmptyState title="Page unavailable"><Link to={root + "/requests"}>Go to requests</Link></EmptyState>} />
     </Routes>
   </WorkspaceShell>;
+}
+
+function LiveWorkspace(props: Omit<Parameters<typeof Workspace>[0], "connection">) {
+  const live = useTenantStream("/tenants/" + props.member.tenant_id);
+  return <LiveContext.Provider value={live.state}>
+    <Workspace {...props} connection={live.label} />
+  </LiveContext.Provider>;
 }
 
 function RequestRoute(props: Parameters<typeof QueuePage>[0]) {
@@ -139,7 +159,7 @@ function WorkspaceRoute({ identity, change, signOut }: {
   if (!member) return <main className="ol"><div className="entry-page">
     <EmptyState title="Workspace unavailable">You need an active membership to open this workspace. <Link to="/">Go to workspaces</Link></EmptyState>
   </div></main>;
-  return <Workspace key={member.tenant_id} identity={identity} member={member} change={change} signOut={signOut} />;
+  return <LiveWorkspace key={member.tenant_id} identity={identity} member={member} change={change} signOut={signOut} />;
 }
 
 export function Product() {

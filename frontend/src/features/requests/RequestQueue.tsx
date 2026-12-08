@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useSearchParams, type To } from "react-router";
+import type { ReactNode } from "react";
 import type { Option, WorkspaceRole } from "../../app/WorkspaceShell";
 import { EmptyState, LoadPanel, type LoadState } from "../../components/states";
 
@@ -35,7 +36,7 @@ export type RequestPage = {
 
 const filterLabels = { status: "Status", workflow_version_id: "Workflow version", submitted_by: "Submitter" };
 const selectKeys = Object.keys(filterLabels) as (keyof typeof filterLabels)[];
-const filterKeys = ["q", "status", "workflow_version_id", "submitted_by", "created_from", "created_to"] as const;
+export const filterKeys = ["q", "status", "workflow_version_id", "submitted_by", "created_from", "created_to"] as const;
 
 function QueueFilters({ workflows, submitters }: {
   workflows: readonly Option[];
@@ -209,7 +210,7 @@ function QueueRows({ rows, requestHref, asOf }: {
   );
 }
 
-export function RequestQueue({ role, state, workflows, submitters, requestHref, newAdjustment, importCsv, asOf }: {
+export function RequestQueue({ role, state, workflows, submitters, requestHref, newAdjustment, importCsv, exportAction, asOf }: {
   role: WorkspaceRole;
   state: LoadState<RequestPage>;
   workflows: readonly Option[];
@@ -217,6 +218,7 @@ export function RequestQueue({ role, state, workflows, submitters, requestHref, 
   requestHref: (id: string) => To;
   newAdjustment?: To;
   importCsv?: To;
+  exportAction?: ReactNode;
   asOf: number;
 }) {
   const [params] = useSearchParams();
@@ -259,6 +261,7 @@ export function RequestQueue({ role, state, workflows, submitters, requestHref, 
       </div>
       {role === "viewer" && <p className="hint">You can review requests. Editors and owners can submit adjustments.</p>}
       {state.kind !== "forbidden" && <QueueFilters key={search} workflows={workflows} submitters={submitters} />}
+      {state.kind === "ready" && exportAction}
       <section ref={results} tabIndex={-1} aria-label="Request results">
         {params.has("cursor") && (state.kind === "error" || (state.kind === "ready" && state.data.rows.length === 0)) &&
           <Link to={`?${new URLSearchParams([...params].filter(([key]) => key !== "cursor"))}`}>First page</Link>}

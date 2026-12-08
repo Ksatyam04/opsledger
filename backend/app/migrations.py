@@ -71,7 +71,10 @@ def check_runtime_access(database, runtime_role):
                     ('preauth_csrf', 'SELECT'), ('preauth_csrf', 'INSERT'),
                     ('ops_inventory_items', 'SELECT'), ('ops_inventory_items', 'INSERT'),
                     ('idempotency_records', 'SELECT'), ('idempotency_records', 'INSERT'),
-                    ('audit_events', 'INSERT')
+                    ('audit_events', 'INSERT'), ('audit_events', 'SELECT'),
+                    ('notifications', 'SELECT'), ('notifications', 'INSERT'),
+                    ('ops_export_artifacts', 'SELECT'), ('ops_export_artifacts', 'INSERT'),
+                    ('ops_export_artifacts', 'DELETE')
                 ) AS required(table_name, privilege)
                 WHERE NOT has_table_privilege(format('%I.%I', n.nspname, required.table_name), required.privilege)
               )
@@ -79,7 +82,7 @@ def check_runtime_access(database, runtime_role):
                 SELECT FROM (VALUES
                     ('memberships', 'role'), ('memberships', 'active'),
                     ('auth_sessions', 'csrf_hash'), ('auth_sessions', 'revoked_at'),
-                    ('preauth_csrf', 'consumed_at')
+                    ('preauth_csrf', 'consumed_at'), ('notifications', 'read_at')
                 ) AS required(table_name, column_name)
                 WHERE NOT has_column_privilege(format('%I.%I', n.nspname, required.table_name),
                                                required.column_name, 'UPDATE')
@@ -106,6 +109,8 @@ def check_runtime_access(database, runtime_role):
                 SELECT FROM (VALUES ('endpoint_url'), ('secret_ref'), ('secret_version')) AS guarded(column_name)
                 WHERE has_column_privilege(format('%I.ops_destinations', n.nspname), guarded.column_name, 'UPDATE')
               )
+              AND NOT has_any_column_privilege(format('%I.ops_export_artifacts', n.nspname), 'UPDATE')
+              AND NOT has_table_privilege(format('%I.notifications', n.nspname), 'DELETE, TRUNCATE')
             FROM pg_namespace n WHERE n.nspname = :schema
         """, runtime=runtime_role, schema=database.schema).scalar_one()
         if not safe:
@@ -114,7 +119,7 @@ def check_runtime_access(database, runtime_role):
         # Verify the actual runtime connection has RLS enabled even when the
         # development schema contains no tenant rows.
         protected = run(connection, """
-            SELECT count(*) = 14 AND bool_and(c.relforcerowsecurity AND row_security_active(c.oid))
+            SELECT count(*) = 16 AND bool_and(c.relforcerowsecurity AND row_security_active(c.oid))
               AND bool_and(EXISTS (
                   SELECT FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'tenant_isolation'
                     AND p.polqual IS NOT NULL AND p.polwithcheck IS NOT NULL
@@ -123,7 +128,8 @@ def check_runtime_access(database, runtime_role):
             WHERE n.nspname = :schema AND c.relname IN ('ops_inventory_items', 'audit_events',
                 'idempotency_records', 'ops_workflow_versions', 'ops_requests', 'ops_approvals',
                 'ops_deliveries', 'ops_receiver_receipts', 'job_runs', 'tenant_events',
-                'stored_files', 'ops_imports', 'ops_import_rows', 'ops_import_sources')
+                'stored_files', 'ops_imports', 'ops_import_rows', 'ops_import_sources',
+                'notifications', 'ops_export_artifacts')
         """, schema=database.schema).scalar_one()
         if not protected:
             raise FoundationError("DB_RUNTIME_RLS_INVALID: check OpsLedger's tenant policies")

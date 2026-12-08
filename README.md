@@ -4,9 +4,9 @@ PostgreSQL operations ledger for approvals, audit trails, and reliable delivery.
 
 ## Run OpsLedger locally
 
-OpsLedger runs an inventory approval workflow over loopback. An editor submits a signed quantity change under a published workflow version. A different owner reviews the exact change and decides. A PostgreSQL worker sends approved requests to the local receiver, which commits the stock adjustment and a receipt in one transaction. The request detail polls for persisted progress and shows the acknowledged stock count after reload.
+OpsLedger runs an inventory approval workflow over loopback. An editor submits a signed quantity change under a published workflow version. A different owner reviews the exact change and decides. A PostgreSQL worker sends approved requests to the local receiver, which commits the stock adjustment and a receipt in one transaction. Request detail refreshes from persisted state as progress arrives and shows the acknowledged stock count after reload.
 
-The current slice includes workspace setup, workflow publication and history, individual and CSV submission, queue search and pagination, approval, delivery, inventory, and recovery from interrupted delivery. Event streaming has a later gate.
+The current slice includes workspace setup, workflow publication and history, individual and CSV submission, queue search and pagination, approval, delivery, inventory, recovery, live request updates, a notification inbox, and filtered CSV exports.
 
 Use 64-bit Python 3.12, Node 24 LTS with npm, Git, and the PostgreSQL 17 client tools on PATH. Use the existing PostgreSQL service at `127.0.0.1:5433` with the existing `opsledger_dev` database and its separate application and migration roles.
 
@@ -28,7 +28,7 @@ npm.cmd --prefix frontend run build
 .\.venv\Scripts\python.exe -m scripts.project serve
 ```
 
-Queue search and workflow history require migration `0005_queue_history`. The test command checks this migration in disposable schemas.
+Live updates, notifications, and CSV exports require migration `0006_live_activity`. The test command verifies fresh installation and upgrade from `0005_queue_history` in disposable schemas.
 
 Set `OPSLEDGER_RECEIVER_KEY` privately to the same strong random value of at least 32 UTF-8 bytes in the worker and receiver process environments. Start each command in a separate terminal. The receiver listens on `127.0.0.1:8111` and authenticates the worker with HMAC. Keep the key stable while work using that version is pending.
 
@@ -58,6 +58,12 @@ The original upload bytes are staged in PostgreSQL until validation succeeds or 
 
 Owners and editors can select **Cancel request** while work is still unsent. This closes any pending approval and stops the active job. Cancellation becomes unavailable when the worker records its first dispatch attempt. A committed adjustment requires a separate compensating request and approval.
 
+### Follow updates and export filtered records
+
+The header shows the connection state and your workspace unread count. If the event stream drops, the request queue, request detail, approvals, audit view, and inbox poll every five seconds until it reconnects. On reconnect, the API replays missed changes within the last 1,000 workspace events or directs the browser to refetch current records. Open **Notifications** to find approval decisions on your requests and mark them as read. Your read state persists after reload.
+
+Apply filters in **Requests** or a UTC time range in **Activity**, then choose the corresponding export action. Owners, editors, and viewers can export their authorized workspace rows. The worker reads all matching pages from one query snapshot when it processes the job. Once **Download CSV** appears, the requesting member can download the same snapshot for 24 hours while their membership remains active. If the export exceeds 10,000 rows or 8 MiB, narrow the filters and repeat. CSVs include timestamps and workflow version IDs where applicable. Formula-sensitive text cells are prefixed with an apostrophe, and signed quantities remain numeric.
+
 Run smoke in another terminal while the API is running.
 
 ```powershell
@@ -72,7 +78,7 @@ Run smoke in another terminal while the API is running.
 | `migrate-check` | Read-only check of the applied Alembic head. Connects as the runtime login to verify schema grants, active tenant policies, and that inventory is invisible without a tenant context. |
 | `serve` | Starts the API on `127.0.0.1:8101` by default. `GET /health/live` checks HTTP liveness. `GET /health/ready` returns 503 if the application database probe fails. |
 | `smoke` | Checks both health routes over real HTTP and exits nonzero if either route is unreachable or unhealthy. |
-| `test` | Builds the current frontend, then runs backend unit tests, loopback PostgreSQL and HTTP integration tests, and Playwright approval, CSV, recovery, queue and workflow history journeys against the real API. Synthetic fixtures use disposable schemas inside `opsledger_dev`. |
+| `test` | Builds the current frontend, then runs backend unit tests, loopback PostgreSQL and HTTP integration tests, and Playwright approval, CSV, recovery, queue, workflow history, and live activity journeys against the real API. Synthetic fixtures use disposable schemas inside `opsledger_dev`. |
 | `verify` | Runs the frontend tests, the full `test` gate, native and authenticated database checks, and the read-only development migration check. Writes exit codes and lock hashes under ignored `.cache/verification/`. |
 
 ### Run the database-free tests
@@ -103,6 +109,8 @@ Use `GET /api/v1/auth/csrf` before registration or login. Keep the challenge coo
 Create a tenant with `POST /api/v1/tenants`. The authenticated creator becomes its owner. Team and inventory routes are located under `/api/v1/tenants/{tenant_id}`. For membership and inventory mutations, include an `Idempotency-Key` of 8 to 128 visible ASCII characters. Inventory listing accepts `q` for a case-insensitive SKU/name substring and supports `limit` and `cursor`. Removing or demoting the last active owner returns 409. Deactivating a member revokes that member's tenant access on the next request.
 
 For `GET /api/v1/tenants/{tenant_id}/requests`, send up to 100 search characters in `q` and use `limit` for 1 to 100 rows (default 25). Send a returned `previous_cursor` or `next_cursor` as `cursor` with the same filters and limit. Owner destination changes use `PATCH /api/v1/tenants/{tenant_id}/destinations/{destination_id}` with the current revision, CSRF token and idempotency key. The endpoint and signing configuration use the fixed loopback receiver contract.
+
+For custom clients, `GET /events` accepts `Last-Event-ID` or an `after` resume cursor within the tenant route. Treat `change` and `resync_required` as signals to refetch. `GET /notifications` and `GET /audit-events` are cursor-paged. Send CSRF and an idempotency key for `POST /notifications/{notification_id}/read` and `POST /exports`. Poll `GET /jobs/{job_id}` and download a completed export from `GET /exports/{export_id}/download` using the receipt's `resource_id`.
 
 The reference implementation is AI-assisted.
 

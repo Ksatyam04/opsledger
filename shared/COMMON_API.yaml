@@ -443,11 +443,17 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "unread_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Unread notifications for this user and workspace across all pages."
                     }
                   },
                   "required": [
                     "items",
-                    "next_cursor"
+                    "next_cursor",
+                    "unread_count"
                   ]
                 }
               }
@@ -496,6 +502,7 @@
       "post": {
         "operationId": "readNotification",
         "summary": "Mark an owned notification read",
+        "description": "Repeating the operation preserves the first read timestamp. A notification owned by another member returns 404.",
         "responses": {
           "200": {
             "description": "Mark an owned notification read",
@@ -541,6 +548,7 @@
       "get": {
         "operationId": "listAudit",
         "summary": "Read tenant audit events with safe redacted details",
+        "description": "Newest first. Optional date bounds are inclusive and require a time zone.",
         "responses": {
           "200": {
             "description": "Read tenant audit events with safe redacted details",

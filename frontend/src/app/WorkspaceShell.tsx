@@ -18,7 +18,7 @@ type WorkspaceShellProps = {
   role: WorkspaceRole;
   links: Partial<Record<WorkspaceSection, To>>;
   tenant: { active: Option; choices?: readonly Option[]; onChange?: (id: string) => void };
-  notifications?: { unread: number; to: To };
+  notifications?: { unread?: number; to: To };
   account?: ReactNode;
   children: ReactNode;
 };
@@ -63,7 +63,8 @@ export function WorkspaceShell({ role, links, tenant, notifications, account, ch
           </div>
         ) : <span className="workspace-name">{tenant.active.label}</span>}
         {notifications && (
-          <Link to={notifications.to}>Notifications <span>({notifications.unread} unread)</span></Link>
+          <Link to={notifications.to}>Notifications {notifications.unread !== undefined &&
+            <span>({notifications.unread} unread)</span>}</Link>
         )}
         {account}
         <button ref={menu} className="menu-toggle" type="button"
