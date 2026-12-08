@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+﻿import { useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { AdjustmentForm } from "../features/requests/AdjustmentForm";
 import { filterKeys, RequestQueue, type RequestPage } from "../features/requests/RequestQueue";
@@ -6,7 +6,7 @@ import { EmptyState, LoadPanel, type LoadState } from "../components/states";
 import { allPages, api, errorMessage, useResource, type Page } from "./api";
 import { ExportAction } from "./ActivityPages";
 import { ActionForm, text } from "./SetupPages";
-import type { Approval, Change, Delivery, Identity, Item, Membership, OpsRequest, RequestDetailRecord, Step, WorkflowWithVersions } from "./productTypes";
+import type { Approval, Change, Delivery, DeliveryAttempt, Identity, Item, Membership, OpsRequest, RequestDetailRecord, Step, WorkflowWithVersions } from "./productTypes";
 
 export type WorkspaceProps = {
   path: string; root: string; member: Membership; identity: Identity; change: Change;
@@ -139,11 +139,68 @@ function ApprovalPanel({ approval, request, change, path, refresh }: {
   </ActionForm>;
 }
 
+function AttemptHistory({ path, delivery }: { path: string; delivery: Delivery }) {
+  const [cursor, setCursor] = useState<string>();
+  const url = path + "/deliveries/" + delivery.id + "/attempts" + (cursor ? "?cursor=" + cursor : "");
+  const [attempts] = useResource(url, () => api<Page<DeliveryAttempt>>(url), "live");
+  const heading = useRef<HTMLHeadingElement>(null);
+  function goToPage(next?: string) {
+    heading.current?.focus();
+    setCursor(next);
+  }
+  return <section className="panel state-panel detail" aria-label="Delivery attempts">
+    <h2 ref={heading} tabIndex={-1}>Delivery attempts</h2>
+    {delivery.error_code && <p>Latest job error <code>{delivery.error_code}</code></p>}
+    <LoadPanel state={attempts} resource="delivery attempts">{({ items, next_cursor }) => <>
+      {items.length ? <ol className="timeline" start={items[0].attempt_no}>{items.map((attempt) =>
+        <li key={attempt.id}>
+          <div className="attempt-header">
+            <strong>Attempt {attempt.attempt_no}</strong>
+            {attempt.http_status !== null && <span>HTTP {attempt.http_status}</span>}
+            {attempt.error_code && <code>{attempt.error_code}</code>}
+            {!attempt.finished_at && <span>Awaiting outcome</span>}
+          </div>
+          <time dateTime={attempt.started_at}>Started {new Date(attempt.started_at).toLocaleString()}</time>
+          {attempt.finished_at &&
+            <time dateTime={attempt.finished_at}>Finished {new Date(attempt.finished_at).toLocaleString()}</time>}
+          {attempt.lease_expires_at &&
+            <time dateTime={attempt.lease_expires_at}>Lease deadline {new Date(attempt.lease_expires_at).toLocaleString()}</time>}
+        </li>)}</ol> : <p>No dispatch attempts recorded.</p>}
+      <div className="actions">
+        {cursor && <button type="button" onClick={() => goToPage()}>First attempts</button>}
+        {next_cursor && <button type="button" onClick={() => goToPage(next_cursor)}>Next attempts</button>}
+      </div>
+    </>}</LoadPanel>
+  </section>;
+}
+
+function RetryDelivery({ send, onSuccess }: { send: () => Promise<void>; onSuccess: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const description = useId();
+  return <>
+    <div className="actions">
+      <button type="button" className="primary" onClick={() => dialog.current?.showModal()}>Retry the same adjustment</button>
+    </div>
+    <dialog ref={dialog} className="panel state-panel" aria-labelledby={title} aria-describedby={description}>
+      <h2 id={title}>Retry delivery</h2>
+      <p id={description}>The worker will reuse the approved payload and the same delivery event.</p>
+      <ActionForm label="Retry delivery" button="Confirm retry" apply={send}
+        secondaryAction={<button type="button" autoFocus onClick={() => dialog.current?.close()}>Back to request</button>}
+        onSuccess={() => {
+          dialog.current?.close();
+          onSuccess();
+        }} />
+    </dialog>
+  </>;
+}
+
 export function RequestDetail({ id, path, root, member, identity, change }: WorkspaceProps & { id: string }) {
   const url = path + "/requests/" + id;
   const location = useLocation();
   const returnTo = location.state?.returnTo;
   const queue = root + "/requests";
+  const heading = useRef<HTMLHeadingElement>(null);
   const [state, refresh] = useResource(url, async () => {
     const request = await api<RequestDetailRecord>(url);
     const [steps, delivery, approvals] = await Promise.all([
@@ -154,11 +211,15 @@ export function RequestDetail({ id, path, root, member, identity, change }: Work
     const approval = approvals?.items.find(({ status }) => status === "pending");
     return { request, steps: steps.items, delivery, approval };
   }, "live");
+  function afterAction() {
+    heading.current?.focus();
+    refresh();
+  }
   return <div className="page">
     <Link to={typeof returnTo === "string" && (returnTo === queue || returnTo.startsWith(queue + "?")) ? returnTo : queue}>
       Back to requests
     </Link>
-    <h1>Adjustment request</h1>
+    <h1 ref={heading} tabIndex={-1}>Adjustment request</h1>
     <LoadPanel state={state} resource="request">{({ request, steps, delivery, approval }) => {
       const canCancel = member.role !== "viewer" &&
         ["queued", "awaiting_approval"].includes(request.status) &&
@@ -167,6 +228,8 @@ export function RequestDetail({ id, path, root, member, identity, change }: Work
         <section className="panel state-panel detail" aria-label="Submitted adjustment">
           <h2>{request.payload.sku} <span className="quantity">{request.payload.delta > 0 ? "+" : ""}{request.payload.delta} units</span></h2>
           <p role="status" aria-label="Request status">{statusLabels[request.status]}</p>
+          {request.status === "queued" && <p className="hint">Submitted at {new Date(request.created_at).toLocaleString()}.
+            {member.role === "owner" && " Check that the local worker is running if the request stays queued."}</p>}
           <dl>
             <dt>Request ID</dt><dd><code>{request.id}</code></dd>
             <dt>Submitted by</dt><dd>{request.submitted_by === identity.user.id ? identity.user.email : request.submitted_by}</dd>
@@ -192,20 +255,18 @@ export function RequestDetail({ id, path, root, member, identity, change }: Work
           A different owner must review this adjustment.
         </EmptyState>}
         {approval && request.submitted_by !== identity.user.id &&
-          <ApprovalPanel approval={approval} request={request} change={change} path={path} refresh={refresh} />}
+          <ApprovalPanel approval={approval} request={request} change={change} path={path} refresh={afterAction} />}
         {delivery?.status === "unknown" && <EmptyState title="Outcome unknown">
           The receiver has yet to confirm whether it applied this adjustment.
           {request.status === "running" && !delivery.retryable && " An automatic retry is scheduled."}
         </EmptyState>}
-        {canCancel && <ActionForm label="Cancel unsent work" button="Cancel request" onSuccess={refresh}
+        {canCancel && <ActionForm label="Cancel unsent work" button="Cancel request" onSuccess={afterAction}
           apply={async () => { await change(url + "/cancel", "POST", { expected_revision: request.revision }); }}>
           <p>Cancellation closes this request before dispatch. A committed adjustment requires a separate approved change.</p>
         </ActionForm>}
-        {member.role === "owner" && delivery?.retryable &&
-          <ActionForm label="Retry delivery" button="Retry the same adjustment" onSuccess={refresh}
-            apply={async () => { await change(url + "/retry", "POST", { expected_revision: request.revision }); }}>
-            <p>The worker will reuse the approved payload and the same delivery event.</p>
-          </ActionForm>}
+        {delivery && <AttemptHistory key={delivery.id} path={path} delivery={delivery} />}
+        {member.role === "owner" && delivery?.retryable && <RetryDelivery onSuccess={afterAction}
+          send={async () => { await change(url + "/retry", "POST", { expected_revision: request.revision }); }} />}
         {delivery?.receipt && <section className="panel state-panel detail" aria-label="Receiver acknowledgment">
           <h2>Receiver acknowledged</h2>
           <dl>

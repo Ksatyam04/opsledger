@@ -1,5 +1,23 @@
 # OpsLedger architecture
 
+## Operational reports
+
+`GET /api/v1/tenants/{tenant_id}/metrics` verifies active membership in the runtime transaction and sets the tenant context. One PostgreSQL statement reads the projections under a single snapshot. The report uses `statement_timestamp()` as its displayed end and returns both bounds. Activity uses `[window_start, window_end)` over a bounded 24-hour, 168-hour, or 720-hour interval. Explicit tenant predicates complement RLS.
+
+| Measurement | Source and grain |
+| --- | --- |
+| Current queue and oldest age | One `ops_requests` row in `queued` state per item. Age is elapsed whole seconds since the earliest submission in that state. An empty queue has no age. |
+| Pending approvals | Current `ops_approvals` rows in `pending` state. |
+| Dead-lettered jobs | Current `job_runs` rows in `dead_letter` state, including a retained job superseded by a manual retry. |
+| Requests submitted | Request rows by `created_at` in the selected window. |
+| Attempt outcomes | Finalized `ops_delivery_attempts` rows by `finished_at`. Acknowledgment has no error code. The worker's uncertain codes, including expired leases, count as unknown. Other finalized errors count as failed. Each rate divides by all finalized attempts. |
+| Acknowledgment p95 | PostgreSQL `percentile_cont(0.95)` over acknowledged attempt dispatch-to-persisted-completion milliseconds. Negative durations are excluded. |
+| Retry totals and distribution | Attempt rows by `started_at`. An `attempt_no` above one is a retry across worker jobs. Group deliveries with a start in the window by zero, one, or multiple retry starts. |
+
+Empty rate and percentile inputs return `null`. Counts return zero. A dispatch can contribute a start and a finish to different windows. Open attempts contribute to the start-based distribution and enter the outcome denominator only after finalization. Rates describe sender attempts, so a recovered delivery can contribute an unknown attempt and a later acknowledgment. Percentile timing includes the dispatch and sender finalization path. It excludes approval wait and retry backoff. The report needs no new tables, materialized state, or migration.
+
+Request detail loads the tenant-authorized delivery summary and an ordered page of attempt records. Attempt cursors are scoped to the delivery. The browser displays timestamps, response status, and safe error codes. It shows the recorded lease deadline only for an unfinished attempt whose job is still running with that attempt's lease token. The retry confirmation preserves the request revision check and the original delivery identity.
+
 ## Native service
 
 `scripts.project` owns the local command interface. FastAPI runs on loopback. The liveness route tests the API process. The readiness route runs a bounded, read-only query through the configured PostgreSQL 17 client under the application role. Application queries use SQLAlchemy Core and psycopg. Configuration and PostgreSQL errors use safe categories in HTTP responses and command output.

@@ -8,6 +8,7 @@ import { LiveContext, useTenantStream } from "./live";
 import { WorkspaceShell } from "./WorkspaceShell";
 import { ActionForm, DraftPage, Input, InventoryPage, TeamPage, text, WorkflowHistory, WorkflowPage } from "./SetupPages";
 import { ApprovalInbox, NewRequest, QueuePage, RequestDetail } from "./RequestPages";
+import { ReportsPage } from "./ReportsPage";
 import type { Change, Identity, Membership, Version, Workflow } from "./productTypes";
 
 function Auth({ change, onLogin, expired }: {
@@ -94,7 +95,8 @@ function Workspace({ identity, member, change, signOut, connection }: {
     onChange: (tenant) => navigate("/workspaces/" + tenant + "/requests"),
   }} links={{
     requests: root + "/requests", approvals: owner ? root + "/approvals" : undefined,
-    inventory: root + "/inventory", workflows: root + "/workflows", activity: root + "/activity", settings: root + "/settings",
+    inventory: root + "/inventory", workflows: root + "/workflows", activity: root + "/activity",
+    reports: root + "/reports", settings: root + "/settings",
   }} notifications={{ to: root + "/notifications", unread: inbox.kind === "ready" ? inbox.data.unread_count : undefined }}
     account={<div className="actions account">
       <span className="live-state" role="status" aria-label="Live updates">{connection}</span>
@@ -109,6 +111,7 @@ function Workspace({ identity, member, change, signOut, connection }: {
       <Route path="imports/:importId" element={<ImportRoute {...props} />} />
       <Route path="notifications" element={<NotificationsPage {...props} />} />
       <Route path="activity" element={<ActivityPage {...props} />} />
+      <Route path="reports" element={<ReportsPage path={path} />} />
       <Route path="inventory" element={<InventoryPage path={path} owner={owner} change={change} />} />
       <Route path="workflows" element={<WorkflowPage {...props} state={workflows} owner={owner} refresh={refresh} />} />
       <Route path="workflows/:workflowId" element={<DraftRoute {...props} refresh={refresh} />} />

@@ -1,0 +1,91 @@
+{
+  "task": "O09",
+  "base_commit": "f10dfcea2e6966e4af8161ca9a5fd40b8a942c1c",
+  "source": "OpsLedger working tree",
+  "environment": {
+    "os": "Windows x64 10.0.26300.0",
+    "python": "3.12.10",
+    "node": "24.18.0",
+    "npm": "11.16.0",
+    "postgresql": "17.12",
+    "psql": "17.12",
+    "browser": "Microsoft Edge 158.0.4370.61",
+    "test_storage": "Disposable schemas on the existing 127.0.0.1:5433 service",
+    "data": "Synthetic fixtures"
+  },
+  "checks": [
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project test",
+      "exit_code": 0,
+      "passed": 63,
+      "test_duration_seconds": 143.700
+    },
+    {
+      "command": "npm.cmd --prefix frontend test",
+      "exit_code": 0,
+      "passed": 15
+    },
+    {
+      "command": "npm.cmd --prefix frontend run build",
+      "exit_code": 0
+    },
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m unittest backend.integration.test_o09 -v",
+      "exit_code": 0,
+      "passed": 3
+    },
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project doctor",
+      "exit_code": 0
+    },
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project db-check",
+      "exit_code": 0
+    },
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project migrate-check",
+      "exit_code": 1,
+      "result": "MIGRATION_REQUIRED on the existing development schema"
+    }
+  ],
+  "metrics": {
+    "windows_tested_hours": [24, 168, 720],
+    "empty_rates_and_p95": null,
+    "24h": {
+      "submissions": 4,
+      "finalized_attempts": 3,
+      "acknowledged": 1,
+      "failed": 1,
+      "unknown": 1,
+      "acknowledged_p95_ms": 10,
+      "deliveries_with_starts": 2
+    },
+    "7d": {
+      "submissions": 5,
+      "finalized_attempts": 4,
+      "acknowledged_p95_ms": 29
+    },
+    "boundary_results": "Open attempts are counted by start only until finalized. An attempt started 25 hours ago contributes its in-window outcome to the 24-hour report. The snapshot includes a 45-day-old queued request. Viewer read and foreign-tenant denial passed.",
+    "timing_scope": "Known durations were set by the synthetic fixture to check the aggregate."
+  },
+  "browser": {
+    "capture_env": "OPSLEDGER_CAPTURE_BROWSER=1",
+    "journey_viewports": [[390, 844], [768, 1024], [1440, 900]],
+    "additional_report_viewport": [1920, 1080],
+    "journeys": ["Submission", "Distinct-owner approval", "Recovery", "CSV import"],
+    "keyboard": "Verified validation error focus, dialog focus and Escape, post-mutation focus, and report refresh.",
+    "recovery_per_fixture": {"attempts": 3, "committed_adjustments": 1, "linked_receipts": 1, "inventory_units": 23},
+    "import_per_fixture": {"valid_rows": 2, "rejected_rows": 1, "submitted_rows": 1},
+    "axe_rule_tags": ["wcag2a", "wcag2aa", "wcag21aa"],
+    "axe_violations": 0,
+    "storage": "Ignored local .cache/o09-browser/"
+  },
+  "files": [
+    "backend/app/reports.py",
+    "backend/app/requests.py",
+    "backend/integration/test_o09.py",
+    "frontend/src/app/ReportsPage.tsx",
+    "frontend/e2e/reports-journeys.js",
+    "docs/test-results.md"
+  ]
+}

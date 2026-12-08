@@ -273,6 +273,26 @@ body { margin: 0; }
 .ol .timeline li { padding: 6px 0; }
 .ol .timeline li span, .ol .timeline li code { margin-inline-start: 8px; }
 .ol .timeline time { display: block; color: var(--muted); font-size: 0.875rem; }
+.ol .attempt-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.ol .timeline .attempt-header > :is(span, code) { margin-inline-start: 0; }
+.ol .attempt-header > :is(strong, span) { white-space: nowrap; }
+.ol .report-controls { align-items: end; }
+.ol .report-totals, .ol .report-detail { display: grid; gap: 16px; width: 100%; }
+.ol .report-totals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.ol .report-totals > div { border-block-start: 1px solid var(--line); padding-block-start: 12px; }
+.ol .report-totals dd { margin: 4px 0 0; font-size: 1.5rem; font-weight: 700; }
+.ol .report-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block-start: 24px; }
+.ol .report-detail > div { border-block-start: 1px solid var(--line); padding-block-start: 12px; }
+.ol .report-breakdown { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+.ol .report-breakdown dd { margin: 0; text-align: end; }
+.ol dialog { width: min(100% - 32px, 32rem); max-height: calc(100% - 32px); color: var(--text); }
+.ol dialog:not([open]) { display: none; }
+.ol dialog::backdrop { background: rgb(15 23 42 / 50%); }
+.ol dialog .editor-form { padding: 0; border: 0; margin-block: 8px 0; }
+@media (max-width: 660px) {
+  .ol .report-totals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr)); }
+  .ol .report-detail { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 560px) {
   .ol :is(.detail dl, .snapshot-fields) { grid-template-columns: minmax(0, 1fr); }
   .ol :is(.detail, .snapshot-fields) dd { margin-block-end: 6px; }

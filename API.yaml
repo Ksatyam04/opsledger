@@ -927,6 +927,7 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
+                  "id": {"type": "string", "format": "uuid", "description": "Delivery ID for reading transport attempts."},
                   "status": {"enum": ["pending", "sending", "unknown", "acknowledged", "failed"]},
                   "logical_event_id": {"type": "string", "format": "uuid"},
                   "acknowledged_at": {"type": ["string", "null"], "format": "date-time"},
@@ -937,7 +938,7 @@
                     "description": "The request is eligible for a fresh owner-triggered retry job under the same event ID."
                   }
                 },
-                "required": ["status", "logical_event_id", "acknowledged_at", "receipt", "error_code", "retryable"]
+                "required": ["id", "status", "logical_event_id", "acknowledged_at", "receipt", "error_code", "retryable"]
               }
             ]}}}
           },
@@ -1452,6 +1453,11 @@
       "get": {
         "operationId": "listDeliveryAttempts",
         "summary": "Read transport attempts and safe errors",
+        "description": "Returns attempts in ascending dispatch order. The cursor must come from this delivery.",
+        "parameters": [
+          {"$ref": "#/components/parameters/Limit"},
+          {"name": "cursor", "in": "query", "schema": {"type": "string", "format": "uuid"}}
+        ],
         "responses": {
           "200": {
             "description": "Read transport attempts and safe errors",
@@ -1491,14 +1497,6 @@
           "owner",
           "editor",
           "viewer"
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Cursor"
-          },
-          {
-            "$ref": "#/components/parameters/Limit"
-          }
         ]
       }
     },
@@ -1908,6 +1906,10 @@
       "get": {
         "operationId": "getMetrics",
         "summary": "Read measured operational metrics with explicit time window",
+        "description": "One tenant-scoped snapshot. Activity uses an inclusive start and exclusive end. Backlog shows current states at window_end regardless of age.",
+        "parameters": [
+          {"name": "window", "in": "query", "schema": {"type": "string", "enum": ["24h", "7d", "30d"], "default": "7d"}}
+        ],
         "responses": {
           "200": {
             "description": "Read measured operational metrics with explicit time window",
@@ -3043,6 +3045,11 @@
             ],
             "format": "date-time"
           },
+          "lease_expires_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Deadline for the matching running lease on an unfinished attempt. Null after completion or lease replacement."
+          },
           "http_status": {
             "type": [
               "integer",
@@ -3061,6 +3068,7 @@
           "attempt_no",
           "started_at",
           "finished_at",
+          "lease_expires_at",
           "http_status",
           "error_code"
         ]
@@ -3371,41 +3379,71 @@
             "format": "date-time"
           },
           "request_count": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Requests created in the window."
+          },
+          "queued_requests": {"type": "integer", "description": "Current requests in queued state."},
+          "oldest_queued_age_seconds": {
+            "type": ["integer", "null"], "minimum": 0,
+            "description": "Whole seconds since submission of the oldest currently queued request. Null when the queue is empty."
           },
           "pending_approvals": {
-            "type": "integer"
+            "type": "integer", "description": "Current approvals in pending state."
           },
           "dead_letters": {
-            "type": "integer"
+            "type": "integer", "description": "Persisted jobs in dead_letter state, including retained jobs superseded by manual retry."
           },
           "retry_count": {
-            "type": "integer"
+            "type": "integer", "description": "Attempts numbered above one that started in the window."
           },
+          "retry_distribution": {
+            "type": "object", "additionalProperties": false,
+            "description": "Deliveries with activity by number of retries started in the window.",
+            "properties": {"zero": {"type": "integer"}, "one": {"type": "integer"}, "multiple": {"type": "integer"}},
+            "required": ["zero", "one", "multiple"]
+          },
+          "completed_attempts": {"type": "integer", "description": "Attempts finalized in the window, including lease expirations."},
+          "acknowledged_attempts": {"type": "integer"},
+          "failed_attempts": {"type": "integer"},
+          "unknown_attempts": {"type": "integer"},
           "delivery_success_rate": {
             "type": [
               "number",
               "null"
             ],
             "minimum": 0,
-            "maximum": 1
+            "maximum": 1,
+            "description": "Acknowledged attempts divided by all finalized attempts. Null when none finalized."
+          },
+          "delivery_failure_rate": {
+            "type": ["number", "null"], "minimum": 0, "maximum": 1,
+            "description": "Failed attempts divided by all finalized attempts. Null when none finalized."
           },
           "delivery_p95_ms": {
             "type": [
               "number",
               "null"
             ],
-            "minimum": 0
+            "minimum": 0,
+            "description": "Continuous p95 of acknowledged attempt durations from dispatch start to persisted completion. Null without a valid acknowledged duration."
           }
         },
         "required": [
           "window_start",
           "window_end",
           "request_count",
+          "queued_requests",
+          "oldest_queued_age_seconds",
           "pending_approvals",
           "dead_letters",
           "retry_count",
+          "retry_distribution",
+          "completed_attempts",
+          "acknowledged_attempts",
+          "failed_attempts",
+          "unknown_attempts",
           "delivery_success_rate",
+          "delivery_failure_rate",
           "delivery_p95_ms"
         ]
       },

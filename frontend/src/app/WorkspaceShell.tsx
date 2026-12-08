@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation, type To } from "react-router";
 
 export type WorkspaceRole = "owner" | "editor" | "viewer";
 export type Option = { id: string; label: string };
-export type WorkspaceSection = "requests" | "approvals" | "inventory" | "workflows" | "activity" | "settings";
+export type WorkspaceSection = "requests" | "approvals" | "inventory" | "workflows" | "activity" | "reports" | "settings";
 
 const sections: ReadonlyArray<[WorkspaceSection, string]> = [
   ["requests", "Requests"],
@@ -11,6 +11,7 @@ const sections: ReadonlyArray<[WorkspaceSection, string]> = [
   ["inventory", "Inventory"],
   ["workflows", "Workflows"],
   ["activity", "Activity"],
+  ["reports", "Reports"],
   ["settings", "Settings"],
 ];
 

@@ -36,8 +36,12 @@ export type Step = {
   started_at: string | null; finished_at: string | null;
 };
 export type Delivery = {
-  status: string; logical_event_id: string; acknowledged_at: string | null; error_code: string | null;
+  id: string; status: string; logical_event_id: string; acknowledged_at: string | null; error_code: string | null;
   retryable: boolean;
   receipt: { adjustment_id: string; receipt_id: string; units_after: number } | null;
+};
+export type DeliveryAttempt = {
+  id: string; attempt_no: number; started_at: string; finished_at: string | null;
+  lease_expires_at: string | null; http_status: number | null; error_code: string | null;
 };
 export type Change = <T>(path: string, method: string, body?: object, multipartKey?: string) => Promise<T>;

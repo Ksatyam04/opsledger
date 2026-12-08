@@ -5,9 +5,10 @@ import { WorkflowDraftForm, type WorkflowDraft } from "../features/workflows/Wor
 import { allPages, errorMessage, useResource } from "./api";
 import type { Change, Destination, Item, Membership, Workflow, WorkflowWithVersions } from "./productTypes";
 
-export function ActionForm({ label, button, children, apply, onSuccess }: {
+export function ActionForm({ label, button, children, secondaryAction, apply, onSuccess }: {
   label: string; button: string; children?: ReactNode; apply: (data: FormData, command: string) => Promise<void>;
   onSuccess?: () => void;
+  secondaryAction?: ReactNode;
 }) {
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
@@ -35,12 +36,13 @@ export function ActionForm({ label, button, children, apply, onSuccess }: {
     }
   }
   return <form className="panel editor-form" aria-label={label} onSubmit={submit}>
-    <fieldset className="form-fields" disabled={pending}>
+    {children && <fieldset className="form-fields" disabled={pending}>
       <legend>{label}</legend>
       {children}
-    </fieldset>
+    </fieldset>}
     {message && <p role="alert">{message}</p>}
     <div className="actions">
+      {secondaryAction}
       <button className="primary" type="submit" disabled={pending}>{button}</button>
       <span role="status">{pending ? "Saving…" : saved ? "Saved." : ""}</span>
     </div>

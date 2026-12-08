@@ -24,6 +24,7 @@ try {
   await page.getByRole("heading", { name: "Outcome unknown", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Cancel request" }).count(), 0);
   await page.getByRole("button", { name: "Retry the same adjustment" }).press("Enter");
+  await page.getByRole("dialog", { name: "Retry delivery" }).getByRole("button", { name: "Confirm retry" }).press("Enter");
   await page.getByRole("heading", { name: "Receiver acknowledged" }).waitFor();
   await page.reload();
   await status.filter({ hasText: /^Succeeded$/ }).waitFor();

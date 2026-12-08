@@ -57,3 +57,9 @@ The delivery contract already stored the frozen endpoint, destination revision a
 Use the persisted request events as tenant-scoped invalidation hints. The common contract leaves retention open. Use a replay window of 1,000 changes through the reconnect watermark and resync outside that window. Preserve historical rows for request and queue reads. Allocate IDs under a per-tenant transaction lock so a committed cursor can safely advance past earlier IDs. The notification inbox reads the submitter's decision rows directly under recipient-scoped authorization.
 
 Reuse the domain job endpoint and queue for asynchronous exports. A viewer may request an export, and an active member can download only their own completed exports. Apply the view's filters at worker execution and include all matching pages within the size limits. Store immutable CSV bytes for 24 hours in PostgreSQL with the existing file metadata and SHA-256. Apply the changes in a new migration to preserve the baseline DDL hashes and existing development rows.
+
+## O09 report windows and delivery grain
+
+The API draft names an explicit window but offers no selector. Use bounded rolling windows of 24 hours, 7 days, and 30 days with a 7-day default. Queue age, pending approvals, and dead-letter state describe the current backlog. In-window counts use request creation, attempt start, or attempt finish according to the metric. Rates describe sender-side finalized attempts. Unknowns share the denominator and have their own count. Use acknowledged attempt duration for p95 so the tail excludes approval wait, retry backoff, and expired leases.
+
+The product spec calls for lease visibility in recovery, and the attempt response omitted it. Expose the nullable deadline for the job lease that still matches an unfinished attempt. A finished attempt keeps its recorded result and timestamps. The report and attempt history use existing tables and require no schema migration.

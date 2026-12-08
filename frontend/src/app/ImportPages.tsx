@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { EmptyState, LoadPanel } from "../components/states";
 import { ApiError, api, errorMessage, useResource, type Page } from "./api";
@@ -152,6 +152,10 @@ function Review({ entry, path, root, member, change, workflows, refresh }: Works
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState<Confirmation>();
+  const progressHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (submitted) progressHeading.current?.focus();
+  }, [submitted]);
   const result = entry.confirmation_result ?? submitted;
   const canConfirm = member.role !== "viewer" && entry.status === "review" && !result && entry.valid_rows > 0;
   const valid = entry.rows.filter((row) => row.payload !== null);
@@ -176,7 +180,7 @@ function Review({ entry, path, root, member, change, workflows, refresh }: Works
 
   return <>
     <section className="panel state-panel" aria-label="Import status">
-      <h2>{entry.status === "validating" ? "Validate" : result ? "Import submitted" : entry.status === "review" ? "Review rows" : "Validation failed"}</h2>
+      <h2 ref={progressHeading} tabIndex={-1}>{entry.status === "validating" ? "Validate" : result ? "Import submitted" : entry.status === "review" ? "Review rows" : "Validation failed"}</h2>
       <p className="hint">Workflow {workflowLabel(workflows.kind === "ready" ? workflows.data : [], entry.workflow_version_id)}</p>
       {entry.status === "validating" && <p role="status">{entry.job_status === "queued"
         ? "Queued for validation. A local worker must be running."
@@ -185,7 +189,7 @@ function Review({ entry, path, root, member, change, workflows, refresh }: Works
       {(entry.status === "review" || result) && <p role="status" aria-label="Row reconciliation">
         {entry.source_rows} source rows · {entry.valid_rows} valid · {entry.rejected_rows} rejected
       </p>}
-      {result && <p role="status">{result.request_count} requests submitted. This selection is final.</p>}
+      {result && <p role="status">{result.request_count} {result.request_count === 1 ? "request" : "requests"} submitted. This selection is final.</p>}
       {entry.status === "review" && !entry.valid_rows && <p>There are no valid rows to submit.</p>}
       {entry.rejected_rows > 0 && <a className="button" href={"/api/v1" + path + "/imports/" + entry.id + "/errors"}>Download row errors</a>}
     </section>

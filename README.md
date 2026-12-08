@@ -6,7 +6,7 @@ PostgreSQL operations ledger for approvals, audit trails, and reliable delivery.
 
 OpsLedger runs an inventory approval workflow over loopback. An editor submits a signed quantity change under a published workflow version. A different owner reviews the exact change and decides. A PostgreSQL worker sends approved requests to the local receiver, which commits the stock adjustment and a receipt in one transaction. Request detail refreshes from persisted state as progress arrives and shows the acknowledged stock count after reload.
 
-The current slice includes workspace setup, workflow publication and history, individual and CSV submission, queue search and pagination, approval, delivery, inventory, recovery, live request updates, a notification inbox, and filtered CSV exports.
+The current slice includes workspace setup, workflow publication and history, individual and CSV submission, queue search and pagination, approval, delivery, inventory, recovery, live request updates, a notification inbox, filtered CSV exports, and operational reports.
 
 Use 64-bit Python 3.12, Node 24 LTS with npm, Git, and the PostgreSQL 17 client tools on PATH. Use the existing PostgreSQL service at `127.0.0.1:5433` with the existing `opsledger_dev` database and its separate application and migration roles.
 
@@ -54,7 +54,7 @@ The original upload bytes are staged in PostgreSQL until validation succeeds or 
 
 ### Recover or cancel an adjustment
 
-**Outcome unknown** means the worker has no receiver acknowledgment. Inventory may already have changed. The worker retries transient delivery failures with bounded backoff. Once automatic processing stops, an owner can select **Retry the same adjustment** when the request is eligible. The worker reuses the approved payload and logical event ID. If the receiver already committed, it returns the stored receipt and the original inventory count from that adjustment.
+**Outcome unknown** means the worker has no receiver acknowledgment. Inventory may already have changed. **Delivery attempts** shows recorded start and finish times, the lease deadline for open work, HTTP status when available, and safe error codes. The worker retries transient delivery failures with bounded backoff. Once automatic processing stops, an owner can open **Retry the same adjustment** and confirm the retry when the request is eligible. The worker reuses the approved payload and logical event ID. If the receiver already committed, it returns the stored receipt and the original inventory count from that adjustment.
 
 Owners and editors can select **Cancel request** while work is still unsent. This closes any pending approval and stops the active job. Cancellation becomes unavailable when the worker records its first dispatch attempt. A committed adjustment requires a separate compensating request and approval.
 
@@ -63,6 +63,12 @@ Owners and editors can select **Cancel request** while work is still unsent. Thi
 The header shows the connection state and your workspace unread count. If the event stream drops, the request queue, request detail, approvals, audit view, and inbox poll every five seconds until it reconnects. On reconnect, the API replays missed changes within the last 1,000 workspace events or directs the browser to refetch current records. Open **Notifications** to find approval decisions on your requests and mark them as read. Your read state persists after reload.
 
 Apply filters in **Requests** or a UTC time range in **Activity**, then choose the corresponding export action. Owners, editors, and viewers can export their authorized workspace rows. The worker reads all matching pages from one query snapshot when it processes the job. Once **Download CSV** appears, the requesting member can download the same snapshot for 24 hours while their membership remains active. If the export exceeds 10,000 rows or 8 MiB, narrow the filters and repeat. CSVs include timestamps and workflow version IDs where applicable. Formula-sensitive text cells are prefixed with an apostrophe, and signed quantities remain numeric.
+
+### Read operational reports
+
+Open **Reports** as an active workspace member. Choose the last 24 hours, 7 days, or 30 days. The selected window stays in the page URL. **Current backlog** shows queued requests, oldest queued age since submission, pending approvals, and stored dead-lettered jobs across all ages. **Activity in selected window** shows requests submitted, attempts finalized, and retry attempts started within the displayed timestamps. **Refresh report** takes a fresh database snapshot.
+
+Acknowledgment and failure rates use finalized attempts as their denominator and show unknown outcomes separately. An attempt that starts before the selected window can still contribute an outcome if it finishes within the window. A successful retry may acknowledge an adjustment already committed by the receiver. The p95 measures elapsed time for acknowledged dispatch attempts. Empty rates and latency display **Unavailable**. See the [metric definitions](docs/architecture.md#operational-reports) for the source and grain of each metric.
 
 Run smoke in another terminal while the API is running.
 
@@ -78,7 +84,7 @@ Run smoke in another terminal while the API is running.
 | `migrate-check` | Read-only check of the applied Alembic head. Connects as the runtime login to verify schema grants, active tenant policies, and that inventory is invisible without a tenant context. |
 | `serve` | Starts the API on `127.0.0.1:8101` by default. `GET /health/live` checks HTTP liveness. `GET /health/ready` returns 503 if the application database probe fails. |
 | `smoke` | Checks both health routes over real HTTP and exits nonzero if either route is unreachable or unhealthy. |
-| `test` | Builds the current frontend, then runs backend unit tests, loopback PostgreSQL and HTTP integration tests, and Playwright approval, CSV, recovery, queue, workflow history, and live activity journeys against the real API. Synthetic fixtures use disposable schemas inside `opsledger_dev`. |
+| `test` | Builds the current frontend, then runs backend unit tests, loopback PostgreSQL and HTTP integration tests, and Playwright journeys against the real API. The O09 journey submits, approves, recovers, and imports at 390, 768, and 1440 px and reads the resulting report. Synthetic fixtures use disposable schemas inside `opsledger_dev`. |
 | `verify` | Runs the frontend tests, the full `test` gate, native and authenticated database checks, and the read-only development migration check. Writes exit codes and lock hashes under ignored `.cache/verification/`. |
 
 ### Run the database-free tests

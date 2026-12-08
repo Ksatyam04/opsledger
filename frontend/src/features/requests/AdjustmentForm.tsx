@@ -82,7 +82,10 @@ export function AdjustmentForm({ workflows, inventory, onSubmit }: {
 
   return (
     <form className="panel editor-form" aria-label="Inventory adjustment" onSubmit={submit}
-      onChange={feedback.markEdited} noValidate>
+      onChange={() => {
+        feedback.markEdited();
+        if (failure?.fields) feedback.clear();
+      }} noValidate>
       {failure && <ErrorSummary failure={failure} labels={labels} idFor={idFor} />}
       <fieldset className="form-fields" disabled={pending}>
         <legend>Adjustment details</legend>

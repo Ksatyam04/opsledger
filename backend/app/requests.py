@@ -253,7 +253,7 @@ def request_delivery(request: Request, tenant_id: UUID, request_id: UUID, db: Db
 
 def delivery_summary(connection, tenant, request_id):
     return run(connection, """
-        SELECT d.status, d.logical_event_id, d.acknowledged_at, j.result AS receipt, j.error_code,
+        SELECT d.id, d.status, d.logical_event_id, d.acknowledged_at, j.result AS receipt, j.error_code,
             (r.status = 'failed' AND (j.status = 'dead_letter' OR
                 (d.status = 'unknown' AND j.error_code IS NOT DISTINCT FROM 'RECEIVER_REJECTED'))) AS retryable
         FROM ops_deliveries d
@@ -262,6 +262,36 @@ def delivery_summary(connection, tenant, request_id):
         JOIN job_runs j ON j.tenant_id = s.tenant_id AND j.id = s.job_id
         WHERE d.tenant_id = :tenant AND d.request_id = :request
     """, tenant=tenant, request=request_id).mappings().one_or_none()
+
+
+@router.get("/deliveries/{delivery_id}/attempts")
+def delivery_attempts(request: Request, tenant_id: UUID, delivery_id: UUID, db: Db,
+                      limit: Limit = 25, cursor: UUID | None = None):
+    with db.transaction() as connection:
+        tenant_access(connection, request, tenant_id)
+        params = {"tenant": tenant_id, "delivery": delivery_id}
+        require_row(run(connection, """
+            SELECT id FROM ops_deliveries WHERE tenant_id = :tenant AND id = :delivery
+        """, **params).scalar_one_or_none(), "DELIVERY_NOT_FOUND", "Delivery was not found.")
+        after = 0
+        if cursor is not None:
+            after = run(connection, """
+                SELECT attempt_no FROM ops_delivery_attempts
+                WHERE tenant_id = :tenant AND delivery_id = :delivery AND id = :cursor
+            """, **params, cursor=cursor).scalar_one_or_none()
+            if after is None:
+                raise Problem(422, "INVALID_CURSOR", "The cursor does not belong to this delivery.")
+        rows = run(connection, """
+            SELECT a.id, a.attempt_no, a.started_at, a.finished_at, a.http_status, a.error_code,
+                   j.lease_expires_at
+            FROM ops_delivery_attempts a
+            JOIN job_attempts ja ON ja.tenant_id = a.tenant_id AND ja.id = a.job_attempt_id
+            LEFT JOIN job_runs j ON j.tenant_id = ja.tenant_id AND j.id = ja.job_id
+                AND j.lease_token = ja.lease_token AND j.status = 'running' AND a.finished_at IS NULL
+            WHERE a.tenant_id = :tenant AND a.delivery_id = :delivery AND a.attempt_no > :after
+            ORDER BY a.attempt_no LIMIT :limit
+        """, **params, after=after, limit=limit + 1).mappings().all()
+        return private_response(page(rows, limit))
 
 
 def request_approval(connection, tenant, request_id):

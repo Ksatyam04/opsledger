@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.access import Problem
-from backend.app import activity, exports, identity, import_routes, inventory, requests, workflows
+from backend.app import activity, exports, identity, import_routes, inventory, reports, requests, workflows
 from backend.app.native import ROOT, FoundationError, database_login, local_settings, probe_database
 
 
@@ -24,6 +24,7 @@ app.include_router(import_routes.intake)
 app.include_router(import_routes.router)
 app.include_router(activity.router)
 app.include_router(exports.router)
+app.include_router(reports.router)
 
 dist = ROOT / "frontend" / "dist"
 app.mount("/assets", StaticFiles(directory=dist / "assets", check_dir=False), name="assets")
