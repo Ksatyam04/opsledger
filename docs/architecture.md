@@ -14,6 +14,16 @@ Native form controls use explicit labels, linked validation messages and a focus
 
 Product routes load authorized data through the same-origin API. The request detail polls saved request, step and delivery state every two seconds. Browser mutations fetch a CSRF token and retain a mutation's idempotency key for retries after an uncertain response. Component tests use an in-memory router and fixtures under `frontend/browser/`. The separate Playwright journey loads the built app and uses the real PostgreSQL-backed services.
 
+## Queue and workflow history
+
+The queue returns one row per request for the authenticated tenant. The immutable `(created_at, id)` tuple orders rows newest first and disambiguates equal timestamps. Previous scans in ascending order, trims the lookahead row and reverses the page before returning it. Each cursor carries a direction, an anchor request ID and a digest of the tenant, filters and limit. The query resolves the anchor through authorized tenant access and RLS. Page reads reflect live status changes. Literal substring search uses bound values and keeps the configured 100-character limit.
+
+The queue joins the request to its published version and reads the latest persisted request topic by tenant, request ID and event sequence. Migration `0005_queue_history` adds indexes for the default tenant seek and request event lookup. The substring search can still scan matching tenant rows. Comparative measurements belong to O11.
+
+Publication locks the workflow draft and reads the destination under a shared row lock. It stores the definition hash, workflow name and description, and destination ID, name, endpoint, revision, secret reference and key version on the immutable version. Renaming or disabling a destination increments its mutable revision and affects eligibility for future publications. Existing requests and delivery attempts retain their published binding. Approval copies the frozen route to the delivery, and the worker verifies that copy against the published version before dispatch. The version history and request detail expose the routing snapshot. Signing references stay server-side.
+
+Legacy versions keep their exact existing definition and routing during upgrade. Their display snapshots can be null because the prior schema never retained those publication-time values. An idempotent replay of a legacy publish returns the original receipt body. The history read supplies the version's stored routing snapshot. Runtime grants permit edits to destination name, enabled flag and revision. Published workflow versions, request bindings and delivery bindings are guarded by the restricted database grants.
+
 ## Migrations and roles
 
 Alembic revision `0001_shared_domain` applies the shared DDL and the OpsLedger DDL in that order in a fresh schema. It adopts the existing bootstrap ledger only when both source hashes match the recorded baseline. Revision `0002_identity_permissions` grants the configured runtime login the identity and inventory privileges used at this gate. The app login has no table ownership, schema CREATE, BYPASSRLS, superuser role or membership in the migration owner. The migration login owns the tables and version ledger. Each migration runs in a PostgreSQL transaction under a per-schema advisory lock.

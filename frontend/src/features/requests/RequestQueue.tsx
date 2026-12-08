@@ -34,6 +34,7 @@ export type RequestPage = {
 };
 
 const filterLabels = { status: "Status", workflow_version_id: "Workflow version", submitted_by: "Submitter" };
+const selectKeys = Object.keys(filterLabels) as (keyof typeof filterLabels)[];
 const filterKeys = ["q", "status", "workflow_version_id", "submitted_by", "created_from", "created_to"] as const;
 
 function QueueFilters({ workflows, submitters }: {
@@ -46,6 +47,11 @@ function QueueFilters({ workflows, submitters }: {
   const dateEndId = `${filterId}-date-end`;
   const dateErrorId = `${filterId}-date-error`;
   const [invalidRange, setInvalidRange] = useState(false);
+  const [selections, setSelections] = useState(() => ({
+    status: params.get("status") ?? "",
+    workflow_version_id: params.get("workflow_version_id") ?? "",
+    submitted_by: params.get("submitted_by") ?? "",
+  }));
   const options = {
     status: Object.entries(statusLabels).map(([id, label]) => ({ id, label })),
     workflow_version_id: workflows,
@@ -90,13 +96,15 @@ function QueueFilters({ workflows, submitters }: {
         Search
         <input name="q" type="search" maxLength={100} defaultValue={params.get("q") ?? ""} />
       </label>
-      {(Object.keys(filterLabels) as (keyof typeof filterLabels)[]).map((name) => {
+      {selectKeys.map((name) => {
         const id = `${filterId}-${name}`;
-        const selected = params.get(name) ?? "";
+        const selected = selections[name];
         return (
           <div className="field" key={name}>
             <label htmlFor={id}>{filterLabels[name]}</label>
-            <select id={id} name={name} defaultValue={selected}>
+            <select id={id} name={name} value={selected} onChange={(event) => {
+              setSelections({ ...selections, [name]: event.currentTarget.value });
+            }}>
               <option value="">All</option>
               {selected && !options[name].some(({ id }) => id === selected) && (
                 <option value={selected}>Current selection</option>
@@ -252,6 +260,8 @@ export function RequestQueue({ role, state, workflows, submitters, requestHref, 
       {role === "viewer" && <p className="hint">You can review requests. Editors and owners can submit adjustments.</p>}
       {state.kind !== "forbidden" && <QueueFilters key={search} workflows={workflows} submitters={submitters} />}
       <section ref={results} tabIndex={-1} aria-label="Request results">
+        {params.has("cursor") && (state.kind === "error" || (state.kind === "ready" && state.data.rows.length === 0)) &&
+          <Link to={`?${new URLSearchParams([...params].filter(([key]) => key !== "cursor"))}`}>First page</Link>}
         <LoadPanel state={loadState} resource="requests">
           {({ rows, previousCursor, nextCursor }) => (
             <>

@@ -60,6 +60,7 @@ def http_server(application, db, *, wrap=None):
 
 class WorkflowFixture:
     schema_prefix = "opsledger_o04_"
+    migration_target = "head"
 
     @classmethod
     def setUpClass(cls):
@@ -80,7 +81,7 @@ class WorkflowFixture:
 
         cls.addClassCleanup(teardown_schema)
         cls.migration_db = Database(owner_engine, schema)
-        upgrade(cls.migration_db, login.role)
+        upgrade(cls.migration_db, login.role, cls.migration_target)
         cls.db = Database(runtime_engine, schema)
         cls.key = token_urlsafe(40)
         cls.enterClassContext(patch.dict(os.environ, {SECRET_REF: cls.key}))

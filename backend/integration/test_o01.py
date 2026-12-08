@@ -12,6 +12,7 @@ from time import monotonic, sleep
 import unittest
 from uuid import UUID, uuid4
 
+from alembic.script import ScriptDirectory
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from starlette.requests import Request
 import uvicorn
@@ -19,7 +20,7 @@ import uvicorn
 from backend.app.access import CONTRIBUTORS, SESSION_COOKIE, Problem, audit, tenant_access, token_digest
 from backend.app.db import Database, application_database, make_engine, run
 from backend.app.main import app
-from backend.app.migrations import check_runtime_access, upgrade
+from backend.app.migrations import check_runtime_access, migration_config, upgrade
 from backend.app.native import FoundationError, HOST, api_port, local_settings
 from scripts.project import configured_logins
 
@@ -175,8 +176,10 @@ class PostgreSQLGate(unittest.TestCase):
             """, schema=self.db.schema).scalar_one()
             self.assertTrue(safe)
         with self.migration_db.transaction() as connection:
+            config = migration_config(connection, self.migration_db.schema, self.role)
+            expected = ScriptDirectory.from_config(config).get_current_head()
             self.assertEqual(run(connection, "SELECT version_num FROM opsledger_alembic_version").scalar_one(),
-                             "0004_csv_imports")
+                             expected)
             self.assertEqual(run(connection, "SELECT revision FROM portfolio_schema_migrations").scalar_one(),
                              "shared-domain-v1")
 

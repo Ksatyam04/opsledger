@@ -5,11 +5,17 @@ import type { RequestRow } from "../features/requests/RequestQueue";
 export type Membership = { tenant_id: string; tenant_name: string; user_id: string; role: WorkspaceRole; active: boolean };
 export type Identity = { user: { id: string; email: string }; memberships: Membership[] };
 export type Item = InventoryChoice & { id: string };
-export type Destination = { id: string; name: string; enabled: boolean };
+export type Destination = { id: string; name: string; enabled: boolean; revision: number; endpoint_url: string };
 export type Definition = AdjustmentLimits & {
   contract_version: "inventory.adjustment.v1"; destination_id: string; two_person_approval: true;
 };
-export type Version = { id: string; workflow_id: string; version_no: number; definition: Definition };
+type DestinationSnapshot = {
+  destination_id: string; destination_name_snapshot: string | null; destination_revision: number; endpoint_snapshot: string;
+};
+export type Version = DestinationSnapshot & {
+  id: string; workflow_id: string; version_no: number; definition: Definition; definition_sha256: string;
+  workflow_name_snapshot: string | null; workflow_description_snapshot: string | null; created_at: string;
+};
 export type Workflow = {
   id: string; name: string; description: string; draft_revision: number; draft_definition: Definition;
   published_version_id: string | null; archived: boolean;
@@ -18,7 +24,9 @@ export type WorkflowWithVersions = Workflow & { versions: Version[] };
 export type OpsRequest = AdjustmentInput & {
   id: string; logical_event_id: string; payload_sha256: string; status: RequestRow["status"];
   revision: number; submitted_by: string; created_at: string;
+  workflow_name_snapshot: string | null; version_no: number;
 };
+export type RequestDetailRecord = OpsRequest & DestinationSnapshot;
 export type Approval = {
   id: string; request_id: string; workflow_version_id: string; payload_sha256: string; revision: number;
   status: "pending" | "approved" | "rejected" | "cancelled"; decision_by: string | null;

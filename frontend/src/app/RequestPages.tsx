@@ -5,7 +5,7 @@ import { RequestQueue, type RequestPage } from "../features/requests/RequestQueu
 import { EmptyState, LoadPanel, type LoadState } from "../components/states";
 import { allPages, api, errorMessage, useResource, type Page } from "./api";
 import { ActionForm, text } from "./SetupPages";
-import type { Approval, Change, Delivery, Identity, Item, Membership, OpsRequest, Step, WorkflowWithVersions } from "./productTypes";
+import type { Approval, Change, Delivery, Identity, Item, Membership, OpsRequest, RequestDetailRecord, Step, WorkflowWithVersions } from "./productTypes";
 
 export type WorkspaceProps = {
   path: string; root: string; member: Membership; identity: Identity; change: Change;
@@ -21,24 +21,42 @@ const stepStates: Record<string, string> = {
   pending: "Pending", running: "Running", waiting: "Waiting", succeeded: "Succeeded", failed: "Failed", cancelled: "Cancelled",
 };
 
+const eventLabels: Record<string, string> = {
+  "request.submitted": "Request submitted",
+  "request.awaiting_approval": "Awaiting approval",
+  "approval.approved": "Request approved",
+  "approval.rejected": "Request rejected",
+  "request.cancelled": "Request cancelled",
+  "request.failed": "Request failed",
+  "delivery.started": "Delivery started",
+  "delivery.retry_queued": "Automatic retry queued",
+  "delivery.retry_requested": "Retry requested",
+  "delivery.acknowledged": "Delivery acknowledged",
+  "delivery.failed": "Delivery failed",
+  "delivery.unknown": "Delivery outcome unknown",
+};
+type QueueResponse = Page<OpsRequest & { last_event: string | null }> & { previous_cursor: string | null };
+
 function versionIndex(workflows: WorkspaceProps["workflows"]) {
   return new Map(workflows.kind === "ready" ? workflows.data.flatMap((workflow) =>
-    workflow.versions.map((version) => [version.id, { name: workflow.name, number: version.version_no }] as const)) : []);
+    workflow.versions.map((version) => [
+      version.id, { name: version.workflow_name_snapshot ?? workflow.name, number: version.version_no },
+    ] as const)) : []);
 }
 
 export function QueuePage({ path, root, member, identity, workflows }: WorkspaceProps) {
   const [params] = useSearchParams();
-  const [query] = useResource(path + "/requests?" + params, () => api<Page<OpsRequest>>(path + "/requests?" + params), true);
+  const [query] = useResource(path + "/requests?" + params, () => api<QueueResponse>(path + "/requests?" + params), true);
   const [members] = useResource(path + "/memberships", () => allPages<Membership>(path + "/memberships"));
   const versions = versionIndex(workflows);
   const state: LoadState<RequestPage> = query.kind === "ready" ? { kind: "ready", data: {
     rows: query.data.items.map((row) => ({
       id: row.id, sku: row.payload.sku, delta: row.payload.delta, status: row.status, createdAt: row.created_at,
       submitter: row.submitted_by === identity.user.id ? identity.user.email : row.submitted_by,
-      workflow: versions.get(row.workflow_version_id)?.name ?? row.workflow_version_id,
-      version: versions.get(row.workflow_version_id)?.number ?? null,
-      lastEvent: statusLabels[row.status],
-    })), nextCursor: query.data.next_cursor ?? undefined,
+      workflow: row.workflow_name_snapshot ?? "Workflow",
+      version: row.version_no,
+      lastEvent: row.last_event && (eventLabels[row.last_event] ?? row.last_event),
+    })), nextCursor: query.data.next_cursor ?? undefined, previousCursor: query.data.previous_cursor ?? undefined,
   } } : query;
   return <RequestQueue role={member.role} state={state} asOf={Date.now()} newAdjustment={root + "/requests/new"}
     importCsv={root + "/imports"}
@@ -59,7 +77,8 @@ export function NewRequest({ path, root, workflows, change }: WorkspaceProps) {
         inventory={stock} workflows={items.flatMap((workflow) => {
           const version = workflow.versions.find(({ id }) => id === workflow.published_version_id);
           return version && !workflow.archived ? [{
-            id: version.id, label: workflow.name + " v" + version.version_no, limits: version.definition,
+            id: version.id, label: (version.workflow_name_snapshot ?? workflow.name) + " v" + version.version_no,
+            limits: version.definition,
           }] : [];
         })}
         onSubmit={async (payload) => {
@@ -114,13 +133,13 @@ function ApprovalPanel({ approval, request, change, path, refresh }: {
   </ActionForm>;
 }
 
-export function RequestDetail({ id, path, root, member, identity, change, workflows }: WorkspaceProps & { id: string }) {
+export function RequestDetail({ id, path, root, member, identity, change }: WorkspaceProps & { id: string }) {
   const url = path + "/requests/" + id;
   const location = useLocation();
   const returnTo = location.state?.returnTo;
   const queue = root + "/requests";
   const [state, refresh] = useResource(url, async () => {
-    const request = await api<OpsRequest>(url);
+    const request = await api<RequestDetailRecord>(url);
     const [steps, delivery, approvals] = await Promise.all([
       api<Page<Step>>(url + "/steps"), api<Delivery | null>(url + "/delivery"),
       member.role === "owner" && request.status === "awaiting_approval"
@@ -135,7 +154,6 @@ export function RequestDetail({ id, path, root, member, identity, change, workfl
     </Link>
     <h1>Adjustment request</h1>
     <LoadPanel state={state} resource="request">{({ request, steps, delivery, approval }) => {
-      const version = versionIndex(workflows).get(request.workflow_version_id);
       const canCancel = member.role !== "viewer" &&
         ["queued", "awaiting_approval"].includes(request.status) &&
         (!delivery || delivery.status === "pending");
@@ -147,7 +165,9 @@ export function RequestDetail({ id, path, root, member, identity, change, workfl
             <dt>Request ID</dt><dd><code>{request.id}</code></dd>
             <dt>Submitted by</dt><dd>{request.submitted_by === identity.user.id ? identity.user.email : request.submitted_by}</dd>
             <dt>Reason</dt><dd>{request.payload.reason}</dd>
-            <dt>Workflow version</dt><dd>{version ? version.name + " v" + version.number : request.workflow_version_id}</dd>
+            <dt>Workflow version</dt><dd>{request.workflow_name_snapshot ?? "Workflow"} v{request.version_no}</dd>
+            <dt>Published version ID</dt><dd><code>{request.workflow_version_id}</code></dd>
+            <dt>Delivery destination</dt><dd>{request.destination_name_snapshot ?? "Local receiver"} · revision {request.destination_revision}</dd>
             <dt>Payload SHA-256</dt><dd><code>{request.payload_sha256}</code></dd>
           </dl>
         </section>

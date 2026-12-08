@@ -1,7 +1,7 @@
 ﻿import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { EmptyState, LoadPanel, type LoadState } from "../components/states";
-import { WorkflowDraftForm } from "../features/workflows/WorkflowDraftForm";
+import { WorkflowDraftForm, type WorkflowDraft } from "../features/workflows/WorkflowDraftForm";
 import { allPages, errorMessage, useResource } from "./api";
 import type { Change, Destination, Item, Membership, Workflow, WorkflowWithVersions } from "./productTypes";
 
@@ -105,6 +105,24 @@ const receiver = {
   secret_ref: "OPSLEDGER_RECEIVER_KEY",
 };
 
+function DestinationEditor({ path, target, change, refresh }: {
+  path: string; target: Destination; change: Change; refresh: () => void;
+}) {
+  return <details className="panel state-panel">
+    <summary>{target.name} · revision {target.revision} · {target.enabled ? "Enabled" : "Disabled"}</summary>
+    <ActionForm label="Destination settings" button="Save destination" onSuccess={refresh}
+      apply={async (data) => {
+        await change(path + "/destinations/" + target.id, "PATCH", {
+          name: text(data, "name"), enabled: data.has("enabled"), expected_revision: target.revision,
+        });
+      }}>
+      <label className="field">Destination name<input name="name" required maxLength={120} defaultValue={target.name} /></label>
+      <label><input type="checkbox" name="enabled" defaultChecked={target.enabled} /> Enabled for future publications</label>
+      <p>Published versions keep their saved destination.</p>
+    </ActionForm>
+  </details>;
+}
+
 export function WorkflowPage({ path, root, owner, change, state, refresh }: {
   path: string; root: string; owner: boolean; change: Change;
   state: LoadState<WorkflowWithVersions[]>; refresh: () => void;
@@ -115,20 +133,15 @@ export function WorkflowPage({ path, root, owner, change, state, refresh }: {
     <LoadPanel state={state} resource="workflows">{(workflows) => workflows.length > 0
       ? <ul className="panel state-panel record-list">{workflows.map((workflow) => {
         const version = workflow.versions.find(({ id }) => id === workflow.published_version_id);
-        return <li key={workflow.id}>{owner
-          ? <Link to={root + "/workflows/" + workflow.id}>{workflow.name}</Link> : <strong>{workflow.name}</strong>}
+        return <li key={workflow.id}><Link to={root + "/workflows/" + workflow.id}>{workflow.name}</Link>
           <span>{version ? "Published version " + version.version_no : "Unpublished"}</span></li>;
       })}</ul>
       : <EmptyState title="No workflows">An owner can create and publish an inventory adjustment workflow.</EmptyState>}
     </LoadPanel>
     {owner && <LoadPanel state={destinations} resource="delivery destinations">{(items) => {
       const choices = items.filter((item) => item.enabled);
-      return choices.length === 0
-        ? <ActionForm label="Delivery destination" button="Add local receiver" onSuccess={refreshDestinations}
-          apply={async () => { await change(path + "/destinations", "POST", receiver); }}>
-          <p>The local receiver applies approved adjustments to inventory.</p>
-        </ActionForm>
-        : <ActionForm label="New workflow draft" button="Create draft" onSuccess={refresh} apply={async (data) => {
+      return <>
+        {choices.length > 0 && <ActionForm label="New workflow draft" button="Create draft" onSuccess={refresh} apply={async (data) => {
           await change(path + "/workflows", "POST", {
             name: text(data, "name"), definition: {
               contract_version: "inventory.adjustment.v1", two_person_approval: true,
@@ -143,9 +156,44 @@ export function WorkflowPage({ path, root, owner, change, state, refresh }: {
           <label className="field">Delivery destination<select name="destination">
             {choices.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select></label>
-        </ActionForm>;
+        </ActionForm>}
+        <section className="page" aria-label="Delivery destinations">
+          <h2>Delivery destinations</h2>
+          {items.map((target) => <DestinationEditor key={target.id + ":" + target.revision}
+            path={path} target={target} change={change} refresh={refreshDestinations} />)}
+          <ActionForm label="New delivery destination" button="Add local receiver" onSuccess={refreshDestinations}
+            apply={async (data) => { await change(path + "/destinations", "POST", { ...receiver, name: text(data, "name") }); }}>
+            <label className="field">Destination name<input name="name" required maxLength={120}
+              defaultValue={items.length === 0 ? receiver.name : ""} /></label>
+          </ActionForm>
+        </section>
+      </>;
     }}</LoadPanel>}
   </div>;
+}
+
+export function WorkflowHistory({ workflow }: { workflow: WorkflowWithVersions }) {
+  return <section className="page" aria-label="Published workflow history">
+    <h2>Published history</h2>
+    {workflow.versions.length === 0 ? <EmptyState title="No published versions">
+      Published versions will appear here.
+    </EmptyState> : workflow.versions.map((version) => <details key={version.id} className="panel state-panel">
+      <summary>Version {version.version_no}{version.id === workflow.published_version_id && " · Current"}
+        {version.workflow_name_snapshot && " · " + version.workflow_name_snapshot}</summary>
+      <dl className="snapshot-fields">
+        <dt>Version ID</dt><dd><code>{version.id}</code></dd>
+        <dt>Published</dt><dd><time dateTime={version.created_at}>{new Date(version.created_at).toLocaleString()}</time></dd>
+        {version.workflow_description_snapshot && <><dt>Description</dt><dd>{version.workflow_description_snapshot}</dd></>}
+        <dt>Maximum absolute quantity</dt><dd>{version.definition.maximum_absolute_delta}</dd>
+        <dt>Minimum reason length</dt><dd>{version.definition.minimum_reason_length}</dd>
+        <dt>Approval</dt><dd>A different owner</dd>
+        <dt>Destination</dt><dd>{version.destination_name_snapshot ?? "Local receiver"} · revision {version.destination_revision}</dd>
+        <dt>Destination ID</dt><dd><code>{version.destination_id}</code></dd>
+        <dt>Receiver endpoint</dt><dd><code>{version.endpoint_snapshot}</code></dd>
+        <dt>Definition SHA-256</dt><dd><code>{version.definition_sha256}</code></dd>
+      </dl>
+    </details>)}
+  </section>;
 }
 
 export function DraftPage({ path, workflow, change, refresh }: {
@@ -158,36 +206,33 @@ export function DraftPage({ path, workflow, change, refresh }: {
     return { destinations: destinations.filter(({ enabled }) => enabled).map(({ id, name }) => ({ id, label: name })), items };
   });
   const publishedVersion = workflow.versions.find(({ id }) => id === workflow.published_version_id)?.version_no ?? null;
-  const [revision, setRevision] = useState(workflow.draft_revision);
-  const [published, setPublished] = useState(publishedVersion);
+  const [draft, setDraft] = useState<WorkflowDraft>({
+    name: workflow.name, description: workflow.description, definition: workflow.draft_definition,
+    revision: workflow.draft_revision, publishedVersion,
+  });
   const draftPath = path + "/workflows/" + workflow.id;
-  const [publishedNow, setPublishedNow] = useState(false);
   return <div className="page">
     <LoadPanel state={state} resource="draft options">{({ destinations, items }) =>
-      <WorkflowDraftForm key={publishedNow ? "published" : "draft"}
-        draft={{ name: workflow.name, description: workflow.description, definition: workflow.draft_definition,
-          revision, publishedVersion: published }}
+      <WorkflowDraftForm key={draft.publishedVersion} draft={draft}
         destinations={destinations} previewInventory={items}
         onSave={async (update) => {
           try {
             const saved = await change<Workflow>(draftPath + "/draft", "PUT", update);
-            setRevision(saved.draft_revision);
-            setPublishedNow(false);
+            const next = { ...update.workflow, revision: saved.draft_revision, publishedVersion: draft.publishedVersion };
+            setDraft(next);
             refresh();
-            return { kind: "saved", draft: { ...update.workflow, revision: saved.draft_revision, publishedVersion: published } };
+            return { kind: "saved", draft: next };
           } catch (error) {
             return { kind: "error", failure: { message: errorMessage(error) } };
           }
         }}
       />}</LoadPanel>
     <ActionForm label="Publish saved draft" button="Publish workflow" apply={async () => {
-      const version = await change<{ version_no: number }>(draftPath + "/publish", "POST", { expected_revision: revision });
-      setRevision(revision + 1);
-      setPublished(version.version_no);
-      setPublishedNow((value) => !value);
+      const version = await change<{ version_no: number }>(draftPath + "/publish", "POST", { expected_revision: draft.revision });
+      setDraft({ ...draft, revision: draft.revision + 1, publishedVersion: version.version_no });
       refresh();
     }}>
-      <p>Publish draft revision {revision} for new adjustments. Existing requests keep their published version.</p>
+      <p>Publish draft revision {draft.revision} for new adjustments. Existing requests keep their published version.</p>
     </ActionForm>
   </div>;
 }

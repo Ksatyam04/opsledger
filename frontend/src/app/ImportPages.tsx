@@ -52,7 +52,7 @@ const errorLabels: Record<string, string> = {
 function workflowLabel(items: WorkflowWithVersions[], id: string) {
   for (const workflow of items) {
     const version = workflow.versions.find((entry) => entry.id === id);
-    if (version) return workflow.name + " v" + version.version_no;
+    if (version) return (version.workflow_name_snapshot ?? workflow.name) + " v" + version.version_no;
   }
   return id;
 }

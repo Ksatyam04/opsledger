@@ -22,6 +22,10 @@ from backend.app.workflow_values import (
 router = APIRouter(prefix="/api/v1/tenants/{tenant_id}", route_class=BrowserRoute)
 REQUEST_FIELDS = ("id, workflow_version_id, logical_event_id, payload, payload_sha256, status, "
                   "revision, submitted_by, created_at, updated_at")
+REQUEST_PROJECTION = "r." + REQUEST_FIELDS.replace(", ", ", r.")
+VERSION_JOIN = """
+    JOIN ops_workflow_versions v ON v.tenant_id = r.tenant_id AND v.id = r.workflow_version_id
+"""
 APPROVAL_FIELDS = ("id, request_id, workflow_version_id, payload_sha256, status, revision, "
                    "decision_by, decision_note")
 
@@ -48,30 +52,91 @@ def find_request(connection, tenant, request_id, *, lock=False):
 
 @router.get("/requests")
 def list_requests(
-    request: Request, tenant_id: UUID, db: Db, limit: Limit = 25, cursor: UUID | None = None,
+    request: Request, tenant_id: UUID, db: Db, limit: Limit = 25,
+    cursor: Annotated[str | None, Query(max_length=110)] = None,
     status: RequestStatus | None = None, workflow_version_id: UUID | None = None, submitted_by: UUID | None = None,
     created_from: datetime | None = None, created_to: datetime | None = None,
     q: Annotated[str | None, Query(max_length=100, pattern=DB_TEXT_PATTERN)] = None,
 ):
     if any(value is not None and value.utcoffset() is None for value in (created_from, created_to)):
         raise Problem(422, "VALIDATION_FAILED", "Date filters require a time zone.")
+    if created_from is not None and created_to is not None and created_from > created_to:
+        raise Problem(422, "VALIDATION_FAILED", "The end of the date range must follow or equal its start.")
+    filters = {
+        "status": status, "version": workflow_version_id, "submitter": submitted_by,
+        "created_from": created_from, "created_to": created_to, "query": (q or "").strip() or None,
+    }
+    scope = canonical_sha256([
+        str(tenant_id), limit,
+        *[value.isoformat() if isinstance(value, datetime)
+          else str(value) if isinstance(value, UUID) else value for value in filters.values()],
+    ])
     with db.transaction() as connection:
         tenant_access(connection, request, tenant_id)
+        anchor_time = anchor_id = None
+        backwards = False
+        if cursor is not None:
+            anchor_time, anchor_id, backwards = queue_anchor(connection, tenant_id, cursor, scope)
+
+        # Reverse the seek and scan together. Trim the lookahead row before
+        # restoring display order so Previous returns the adjacent page.
+        seek, order, opposite = (">", "ASC", "<=") if backwards else ("<", "DESC", ">=")
         rows = run(connection, f"""
-            SELECT {REQUEST_FIELDS} FROM ops_requests
-            WHERE tenant_id = :tenant AND (CAST(:cursor AS uuid) IS NULL OR id > :cursor)
-              AND (CAST(:status AS text) IS NULL OR status = :status)
-              AND (CAST(:version AS uuid) IS NULL OR workflow_version_id = :version)
-              AND (CAST(:submitter AS uuid) IS NULL OR submitted_by = :submitter)
-              AND (CAST(:created_from AS timestamptz) IS NULL OR created_at >= :created_from)
-              AND (CAST(:created_to AS timestamptz) IS NULL OR created_at <= :created_to)
-              AND (CAST(:query AS text) IS NULL OR strpos(lower(payload->>'sku'), lower(:query)) > 0
-                   OR strpos(lower(payload->>'reason'), lower(:query)) > 0
-                   OR strpos(CAST(id AS text), lower(:query)) > 0)
-            ORDER BY id LIMIT :limit
-        """, tenant=tenant_id, cursor=cursor, status=status, version=workflow_version_id, submitter=submitted_by,
-            created_from=created_from, created_to=created_to, query=q, limit=limit + 1).mappings().all()
-        return private_response(page(rows, limit))
+            WITH matching AS NOT MATERIALIZED (
+                SELECT * FROM ops_requests
+                WHERE tenant_id = :tenant
+                  AND (CAST(:status AS text) IS NULL OR status = :status)
+                  AND (CAST(:version AS uuid) IS NULL OR workflow_version_id = :version)
+                  AND (CAST(:submitter AS uuid) IS NULL OR submitted_by = :submitter)
+                  AND (CAST(:created_from AS timestamptz) IS NULL OR created_at >= :created_from)
+                  AND (CAST(:created_to AS timestamptz) IS NULL OR created_at <= :created_to)
+                  AND (CAST(:query AS text) IS NULL OR strpos(lower(payload->>'sku'), lower(:query)) > 0
+                       OR strpos(lower(payload->>'reason'), lower(:query)) > 0
+                       OR strpos(CAST(id AS text), lower(:query)) > 0)
+            ), batch AS MATERIALIZED (
+                SELECT * FROM matching
+                WHERE CAST(:anchor_id AS uuid) IS NULL OR (created_at, id) {seek} (:anchor_time, :anchor_id)
+                ORDER BY created_at {order}, id {order} LIMIT :fetch
+            )
+            SELECT {REQUEST_PROJECTION}, v.workflow_name_snapshot, v.version_no, recent.topic AS last_event,
+                EXISTS (
+                    SELECT FROM matching WHERE (created_at, id) {opposite} (:anchor_time, :anchor_id)
+                ) AS has_opposite
+            FROM batch r {VERSION_JOIN}
+            LEFT JOIN LATERAL (
+                SELECT topic FROM tenant_events
+                WHERE tenant_id = r.tenant_id AND payload ? 'request_id'
+                  AND payload->>'request_id' = CAST(r.id AS text)
+                ORDER BY id DESC LIMIT 1
+            ) recent ON true
+            ORDER BY r.created_at {order}, r.id {order}
+        """, tenant=tenant_id, anchor_time=anchor_time, anchor_id=anchor_id, fetch=limit + 1,
+            **filters).mappings().all()
+        items = [{key: value for key, value in row.items() if key != "has_opposite"} for row in rows[:limit]]
+        if backwards:
+            items.reverse()
+        lookahead = len(rows) > limit
+        has_opposite = bool(rows and rows[0]["has_opposite"])
+        return private_response({
+            "items": items,
+            "previous_cursor": f"p.{items[0]['id']}.{scope}" if (lookahead if backwards else has_opposite) else None,
+            "next_cursor": f"n.{items[-1]['id']}.{scope}" if (has_opposite if backwards else lookahead) else None,
+        })
+
+
+def queue_anchor(connection, tenant, cursor, scope):
+    try:
+        direction, raw_id, cursor_scope = cursor.split(".")
+        anchor_id = UUID(raw_id)
+    except ValueError:
+        raise Problem(422, "INVALID_QUEUE_CURSOR", "That page link is unavailable. Return to the first page.") from None
+    if cursor_scope == scope and direction in ("n", "p"):
+        created_at = run(connection, """
+            SELECT created_at FROM ops_requests WHERE tenant_id = :tenant AND id = :anchor
+        """, tenant=tenant, anchor=anchor_id).scalar_one_or_none()
+        if created_at is not None:
+            return created_at, anchor_id, direction == "p"
+    raise Problem(422, "INVALID_QUEUE_CURSOR", "That page link is unavailable. Return to the first page.")
 
 
 @router.post("/requests", status_code=202)
@@ -139,8 +204,14 @@ def create_requests(connection, tenant, actor, version, payloads):
 def get_request(request: Request, tenant_id: UUID, request_id: UUID, db: Db):
     with db.transaction() as connection:
         tenant_access(connection, request, tenant_id)
-        record = find_request(connection, tenant_id, request_id)
-        return private_response({key: record[key] for key in REQUEST_FIELDS.split(", ")})
+        record = require_row(run(connection, f"""
+            SELECT {REQUEST_PROJECTION}, v.workflow_name_snapshot, v.version_no,
+                v.destination_id, v.destination_revision, v.destination_name_snapshot, v.endpoint_snapshot
+            FROM ops_requests r {VERSION_JOIN}
+            WHERE r.tenant_id = :tenant AND r.id = :request
+        """, tenant=tenant_id, request=request_id).mappings().one_or_none(),
+            "REQUEST_NOT_FOUND", "Request was not found.")
+        return private_response(record)
 
 
 @router.get("/requests/{request_id}/steps")

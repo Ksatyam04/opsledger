@@ -94,8 +94,17 @@ def check_runtime_access(database, runtime_role):
               )
               AND NOT EXISTS (
                 SELECT FROM (VALUES ('payload'), ('payload_sha256'), ('submitted_by'),
-                    ('workflow_version_id'), ('logical_event_id')) AS guarded(column_name)
+                    ('workflow_version_id'), ('logical_event_id'), ('created_at')) AS guarded(column_name)
                 WHERE has_column_privilege(format('%I.ops_requests', n.nspname), guarded.column_name, 'UPDATE')
+              )
+              AND NOT EXISTS (
+                SELECT FROM (VALUES ('destination_id'), ('endpoint_snapshot'), ('destination_revision'),
+                    ('logical_event_id'), ('body_sha256')) AS guarded(column_name)
+                WHERE has_column_privilege(format('%I.ops_deliveries', n.nspname), guarded.column_name, 'UPDATE')
+              )
+              AND NOT EXISTS (
+                SELECT FROM (VALUES ('endpoint_url'), ('secret_ref'), ('secret_version')) AS guarded(column_name)
+                WHERE has_column_privilege(format('%I.ops_destinations', n.nspname), guarded.column_name, 'UPDATE')
               )
             FROM pg_namespace n WHERE n.nspname = :schema
         """, runtime=runtime_role, schema=database.schema).scalar_one()

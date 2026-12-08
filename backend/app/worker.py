@@ -245,7 +245,9 @@ class Worker:
     def delivery_context(self, connection, request):
         parameters = {"tenant": request["tenant_id"], "request": request["id"], "version": request["workflow_version_id"]}
         delivery = run(connection, """
-            SELECT d.*, v.secret_ref_snapshot, v.secret_version_snapshot
+            SELECT d.*, v.secret_ref_snapshot, v.secret_version_snapshot,
+                (d.destination_id, d.destination_revision, d.endpoint_snapshot) =
+                (v.destination_id, v.destination_revision, v.endpoint_snapshot) AS matches_version
             FROM ops_deliveries d JOIN ops_workflow_versions v ON v.tenant_id = d.tenant_id AND v.id = :version
             WHERE d.tenant_id = :tenant AND d.request_id = :request
         """, **parameters).mappings().one()
@@ -274,6 +276,7 @@ class Worker:
                     or canonical_sha256(request["payload"]) != request["payload_sha256"]
                     or canonical_sha256(body) != delivery["body_sha256"]
                     or delivery["logical_event_id"] != state.logical_event_id
+                    or not delivery["matches_version"]
                     or delivery["endpoint_snapshot"] != DESTINATION_TEMPLATE
                     or delivery["secret_ref_snapshot"] != SECRET_REF or delivery["secret_version_snapshot"] != KEY_VERSION):
                 self.fail_request(connection, job, "DELIVERY_BINDING_INVALID")

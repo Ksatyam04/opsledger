@@ -4,7 +4,7 @@ import { EmptyState, LoadPanel } from "../components/states";
 import { allPages, ApiError, api, errorMessage, useMutation, useResource } from "./api";
 import { ImportDetail, ImportsPage } from "./ImportPages";
 import { WorkspaceShell } from "./WorkspaceShell";
-import { ActionForm, DraftPage, Input, InventoryPage, TeamPage, text, WorkflowPage } from "./SetupPages";
+import { ActionForm, DraftPage, Input, InventoryPage, TeamPage, text, WorkflowHistory, WorkflowPage } from "./SetupPages";
 import { ApprovalInbox, NewRequest, QueuePage, RequestDetail } from "./RequestPages";
 import type { Change, Identity, Membership, Version, Workflow } from "./productTypes";
 
@@ -98,7 +98,7 @@ function Workspace({ identity, member, change, signOut }: {
       <Route path="imports/:importId" element={<ImportRoute {...props} />} />
       <Route path="inventory" element={<InventoryPage path={path} owner={owner} change={change} />} />
       <Route path="workflows" element={<WorkflowPage {...props} state={workflows} owner={owner} refresh={refresh} />} />
-      {owner && <Route path="workflows/:workflowId" element={<DraftRoute {...props} refresh={refresh} />} />}
+      <Route path="workflows/:workflowId" element={<DraftRoute {...props} refresh={refresh} />} />
       {owner && <Route path="approvals" element={<ApprovalInbox {...props} />} />}
       {owner && <Route path="settings" element={<TeamPage path={path} change={change} />} />}
       <Route path="*" element={<EmptyState title="Page unavailable"><Link to={root + "/requests"}>Go to requests</Link></EmptyState>} />
@@ -116,11 +116,17 @@ function ImportRoute(props: Parameters<typeof QueuePage>[0]) {
   return <ImportDetail key={importId} {...props} id={importId!} />;
 }
 
-function DraftRoute({ workflows, path, change, refresh }: Parameters<typeof QueuePage>[0] & { refresh: () => void }) {
+function DraftRoute({ workflows, path, root, member, change, refresh }: Parameters<typeof QueuePage>[0] & { refresh: () => void }) {
   const { workflowId } = useParams();
   return <LoadPanel state={workflows} resource="workflow">{(items) => {
     const workflow = items.find(({ id }) => id === workflowId);
-    return workflow ? <DraftPage key={workflow.id} workflow={workflow} path={path} change={change} refresh={refresh} />
+    return workflow ? <div className="page">
+      <Link to={root + "/workflows"}>Back to workflows</Link>
+      {member.role === "owner"
+        ? <DraftPage key={workflow.id} workflow={workflow} path={path} change={change} refresh={refresh} />
+        : <h1>Workflow history</h1>}
+      <WorkflowHistory workflow={workflow} />
+    </div>
       : <EmptyState title="Workflow unavailable">Choose a workflow in this workspace.</EmptyState>;
   }}</LoadPanel>;
 }

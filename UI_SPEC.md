@@ -18,6 +18,8 @@ Attempt detail shows actual timestamps, safe error category and transport result
 
 Use a small structured form with three visible steps: Validate, Owner approval, Deliver. Edit quantity/reason limits and select an allowed destination. Show draft revision and published version separately. Preview the exact request form from the validated contract. Publish requires a summary of changes and an expected revision; history is read-only. No drag-and-drop canvas or fictional integration marketplace.
 
+Published history lists newest versions first and identifies the current version. Each version expands to its published rules, definition hash, publication time and saved destination revision. Tenant viewers and editors can read history. Owners edit destination names and availability from Workflows. If a saved draft's destination becomes unavailable, show that state and require an explicit enabled choice before saving.
+
 ## Import and inventory
 
 Import is a four-state process: Choose file, Validate, Review rows, Submit valid rows. Show source count, valid/rejected count, error reasons, downloadable errors and actual background progress. The final confirmation states how many requests will be created and whether a partial import already exists. Preserve a completed import after reload. A cancelled browser upload is different from a cancelled server job and must be named accurately.

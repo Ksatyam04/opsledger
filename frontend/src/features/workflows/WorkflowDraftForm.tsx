@@ -42,6 +42,8 @@ export function WorkflowDraftForm({ draft, destinations, previewInventory, onSav
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const feedback = useFormFeedback<DraftField>();
   const { idFor, pending, failure, succeeded } = feedback;
+  const savedDestination = baseDraft.definition.destination_id;
+  const savedDestinationUnavailable = !destinations.some(({ id }) => id === savedDestination);
 
   useEffect(() => {
     if (preview) previewHeading.current?.focus();
@@ -126,10 +128,13 @@ export function WorkflowDraftForm({ draft, destinations, previewInventory, onSav
             </Field>
           ))}
           <Field id={idFor("destination_id")} name="destination_id" label={labels.destination_id}
+            hint={savedDestinationUnavailable ? "Choose an enabled destination before saving this draft." : undefined}
             error={failure?.fields?.destination_id}>
             {(attributes) => (
-              <select {...attributes} defaultValue={baseDraft.definition.destination_id} required>
+              <select {...attributes} defaultValue={savedDestination} required>
                 <option value="">Choose a destination</option>
+                {savedDestinationUnavailable &&
+                  <option value={savedDestination} disabled>Saved destination unavailable</option>}
                 {destinations.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
               </select>
             )}

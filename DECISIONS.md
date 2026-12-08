@@ -45,3 +45,9 @@ Canonicalize selection order inside the shared import lock. Keep the final resul
 Use the committed preparation transaction as the cancellation cutoff. The worker cannot atomically coordinate cancellation with socket writes or determine whether an expired prepared attempt reached the receiver. A queued or claimed first delivery can still be cancelled before preparation. A later HTTP refusal preserves the unknown outcome of an earlier ambiguous send.
 
 The product specification calls for five delivery attempts and the shared queue defaults to three. Set new delivery jobs to five claims, keeping the existing validation budget and the limits on already-persisted jobs. The stored lease interval bounds takeover after an abandoned claim. HTTP failures use persisted backoff. Exhaustion allows a new, explicitly authorized job to reuse the original delivery. Keep its attempt history on the same delivery across jobs. The existing schema and grants cover these transitions.
+
+## 2026-12-07 O07 queue links and publication history
+
+The API draft described SKU search and a single forward cursor. The product and interface call for literal SKU, reason and ID search and Previous and Next. Use a fixed newest-first keyset order with a UUID tie-breaker. Use both directions with a query-scoped cursor. Earlier UUID-only queue links require a return to the first page. Status changes can move requests into or out of the live result set.
+
+The delivery contract already stored the frozen endpoint, destination revision and key reference. Add publication-time display fields in revision `0005_queue_history`. Older publications keep their stored routing and use null for display context that was never collected. A destination edit can rename or disable its record for future publications. Existing published versions continue using their frozen local receiver configuration. Destination key rotation remains an advanced gate.

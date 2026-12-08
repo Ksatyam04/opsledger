@@ -6,7 +6,7 @@ PostgreSQL operations ledger for approvals, audit trails, and reliable delivery.
 
 OpsLedger runs an inventory approval workflow over loopback. An editor submits a signed quantity change under a published workflow version. A different owner reviews the exact change and decides. A PostgreSQL worker sends approved requests to the local receiver, which commits the stock adjustment and a receipt in one transaction. The request detail polls for persisted progress and shows the acknowledged stock count after reload.
 
-The current slice includes workspace setup, workflow publication, individual and CSV submission, approval, delivery, inventory, and recovery from interrupted delivery. Event streaming has a later gate.
+The current slice includes workspace setup, workflow publication and history, individual and CSV submission, queue search and pagination, approval, delivery, inventory, and recovery from interrupted delivery. Event streaming has a later gate.
 
 Use 64-bit Python 3.12, Node 24 LTS with npm, Git, and the PostgreSQL 17 client tools on PATH. Use the existing PostgreSQL service at `127.0.0.1:5433` with the existing `opsledger_dev` database and its separate application and migration roles.
 
@@ -27,6 +27,8 @@ If `.env.local` is absent, copy `.env.example` to it. Set `DATABASE_URL` and `MI
 npm.cmd --prefix frontend run build
 .\.venv\Scripts\python.exe -m scripts.project serve
 ```
+
+Queue search and workflow history require migration `0005_queue_history`. The test command checks this migration in disposable schemas.
 
 Set `OPSLEDGER_RECEIVER_KEY` privately to the same strong random value of at least 32 UTF-8 bytes in the worker and receiver process environments. Start each command in a separate terminal. The receiver listens on `127.0.0.1:8111` and authenticates the worker with HMAC. Keep the key stable while work using that version is pending.
 
@@ -70,7 +72,7 @@ Run smoke in another terminal while the API is running.
 | `migrate-check` | Read-only check of the applied Alembic head. Connects as the runtime login to verify schema grants, active tenant policies, and that inventory is invisible without a tenant context. |
 | `serve` | Starts the API on `127.0.0.1:8101` by default. `GET /health/live` checks HTTP liveness. `GET /health/ready` returns 503 if the application database probe fails. |
 | `smoke` | Checks both health routes over real HTTP and exits nonzero if either route is unreachable or unhealthy. |
-| `test` | Builds the current frontend, then runs backend unit tests, loopback PostgreSQL and HTTP integration tests, and Playwright approval, CSV and recovery journeys against the real API. The recovery tests cover timeout after receiver commit, stale leases, retry exhaustion and cancellation. Synthetic fixtures use disposable schemas inside `opsledger_dev`. |
+| `test` | Builds the current frontend, then runs backend unit tests, loopback PostgreSQL and HTTP integration tests, and Playwright approval, CSV, recovery, queue and workflow history journeys against the real API. Synthetic fixtures use disposable schemas inside `opsledger_dev`. |
 | `verify` | Runs the frontend tests, the full `test` gate, native and authenticated database checks, and the read-only development migration check. Writes exit codes and lock hashes under ignored `.cache/verification/`. |
 
 ### Run the database-free tests
@@ -88,15 +90,19 @@ npm.cmd --prefix frontend test
 npm.cmd --prefix frontend run build
 ```
 
-The frontend test command builds the application, checks the release assets, then runs component interactions in Chromium through Vitest and Playwright. These component checks require no API or database. The full `project test` command also exercises server-backed submission, owner approval, tenant denial, CSV review, error download, retry, cancellation and reload. Both suites use installed Microsoft Edge on Windows or Google Chrome on other platforms. Set `OPSLEDGER_BROWSER_EXECUTABLE` to point to an existing Chromium-compatible executable when needed. Component fixtures live under `frontend/browser/`.
+The frontend test command builds the application, checks the release assets, then runs component interactions in Chromium through Vitest and Playwright. These component checks require no API or database. Both suites use installed Microsoft Edge on Windows or Google Chrome on other platforms. Set `OPSLEDGER_BROWSER_EXECUTABLE` to point to an existing Chromium-compatible executable when needed. Component fixtures live under `frontend/browser/`.
 
-The queue keeps search, filters and cursors in the URL and shows a field-level error for a reversed UTC date range. Workspace navigation closes the mobile menu and focuses main content when the route changes. The adjustment form validates against the selected workflow's limits. The workflow draft editor previews that same form and saves against the revision that the operator edited.
+The Requests queue searches SKU, reason and request ID by case-insensitive substring. Combine search with status, workflow version, submitter and inclusive UTC date filters. Results open newest first with Previous and Next controls. Opening a request preserves the filters and page in its return link. A stale page link offers a return to the first page with the filters kept.
+
+Open a workflow to review its published versions, limits and destination revision. Owners can edit the draft and rename or disable a destination for future publications. A draft that points to a disabled destination requires an explicit replacement before saving. Each published version keeps its destination routing and signing-key reference. Existing requests retain the payload and published version they were submitted with. Versions published before migration `0005_queue_history` retain their original rules and routing, with generic display labels where historical names were never recorded.
 
 ### Identity and tenant requests
 
 Use `GET /api/v1/auth/csrf` before registration or login. Keep the challenge cookie and send the returned token in `X-CSRF-Token`. Send the exact loopback `Origin` on mutations. The default API and Vite origins are `http://127.0.0.1:8101` and `http://127.0.0.1:5101`. Re-fetch CSRF after registration or login rotates the session. The API uses `opsledger_session` as an HttpOnly, SameSite=Lax cookie for local HTTP. Logout revokes the current session.
 
 Create a tenant with `POST /api/v1/tenants`. The authenticated creator becomes its owner. Team and inventory routes are located under `/api/v1/tenants/{tenant_id}`. For membership and inventory mutations, include an `Idempotency-Key` of 8 to 128 visible ASCII characters. Inventory listing accepts `q` for a case-insensitive SKU/name substring and supports `limit` and `cursor`. Removing or demoting the last active owner returns 409. Deactivating a member revokes that member's tenant access on the next request.
+
+For `GET /api/v1/tenants/{tenant_id}/requests`, send up to 100 search characters in `q` and use `limit` for 1 to 100 rows (default 25). Send a returned `previous_cursor` or `next_cursor` as `cursor` with the same filters and limit. Owner destination changes use `PATCH /api/v1/tenants/{tenant_id}/destinations/{destination_id}` with the current revision, CSRF token and idempotency key. The endpoint and signing configuration use the fixed loopback receiver contract.
 
 The reference implementation is AI-assisted.
 

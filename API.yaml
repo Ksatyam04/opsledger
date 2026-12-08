@@ -265,6 +265,7 @@
       ],
       "post": {
         "operationId": "publishWorkflow",
+        "description": "A replay of a publication from before revision 0005 returns its original response, which predates the snapshot fields. Read version history for the stored routing snapshot.",
         "summary": "Publish immutable version with optimistic precondition",
         "responses": {
           "201": {
@@ -327,7 +328,8 @@
       ],
       "get": {
         "operationId": "listWorkflowVersions",
-        "summary": "Read immutable version history",
+        "summary": "Read immutable version history newest first",
+        "description": "The cursor identifies a version of the same tenant and workflow. Earlier publications may omit display context through null snapshot names and descriptions.",
         "responses": {
           "200": {
             "description": "Read immutable version history",
@@ -340,7 +342,7 @@
                     "items": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/WorkflowVersion"
+                        "$ref": "#/components/schemas/WorkflowHistoryVersion"
                       },
                       "maxItems": 100
                     },
@@ -626,10 +628,11 @@
       ],
       "get": {
         "operationId": "listRequests",
-        "summary": "Filter queue by status/workflow/submitter/time/SKU; stable cursor",
+        "summary": "Search the tenant queue in descending creation time and request ID order",
+        "description": "Search is a literal case-insensitive substring of SKU, reason or request ID. The date range includes both endpoints and requires time zones. Pages reflect current matching rows.",
         "responses": {
           "200": {
-            "description": "Filter queue by status/workflow/submitter/time/SKU; stable cursor",
+            "description": "Authorized queue page. Each item includes version_no, workflow_name_snapshot and last_event.",
             "content": {
               "application/json": {
                 "schema": {
@@ -639,9 +642,12 @@
                     "items": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Request"
+                        "$ref": "#/components/schemas/RequestQueueItem"
                       },
                       "maxItems": 100
+                    },
+                    "previous_cursor": {
+                      "type": ["string", "null"]
                     },
                     "next_cursor": {
                       "type": [
@@ -652,6 +658,7 @@
                   },
                   "required": [
                     "items",
+                    "previous_cursor",
                     "next_cursor"
                   ]
                 }
@@ -669,7 +676,10 @@
         ],
         "parameters": [
           {
-            "$ref": "#/components/parameters/Cursor"
+            "name": "cursor",
+            "in": "query",
+            "description": "Use a previous_cursor or next_cursor from the same tenant, filters and page size. Invalid or mismatched links return 422.",
+            "schema": {"type": "string", "maxLength": 110}
           },
           {
             "$ref": "#/components/parameters/Limit"
@@ -802,14 +812,14 @@
       ],
       "get": {
         "operationId": "getRequest",
-        "summary": "Read exact submitted payload and state",
+        "summary": "Read exact submitted payload, state and frozen destination",
         "responses": {
           "200": {
-            "description": "Read exact submitted payload and state",
+            "description": "Request detail includes version_no, workflow_name_snapshot, destination_id, destination_revision, destination_name_snapshot and endpoint_snapshot.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Request"
+                  "$ref": "#/components/schemas/RequestDetail"
                 }
               }
             }
@@ -1290,6 +1300,33 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/destinations/{destination_id}": {
+      "parameters": [
+        {"name": "tenant_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+        {"name": "destination_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      ],
+      "patch": {
+        "operationId": "editDestination",
+        "summary": "Rename a destination or change its availability for publication",
+        "description": "Requires the current destination revision. Published versions keep their original destination. Returns 409 on a stale revision or a duplicate name.",
+        "x-roles": ["owner"],
+        "parameters": [
+          {"$ref": "#/components/parameters/Csrf"},
+          {"$ref": "#/components/parameters/Idempotency"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DestinationChange"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Updated destination revision",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Destination"}}}
+          },
+          "default": {"$ref": "#/components/responses/Problem"}
         }
       }
     },
@@ -2465,6 +2502,12 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
           },
+          "workflow_name_snapshot": {"type": ["string", "null"]},
+          "workflow_description_snapshot": {"type": ["string", "null"]},
+          "destination_id": {"type": "string", "format": "uuid"},
+          "destination_name_snapshot": {"type": ["string", "null"]},
+          "destination_revision": {"type": "integer", "minimum": 1},
+          "endpoint_snapshot": {"type": "string"},
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -2477,6 +2520,13 @@
           "definition",
           "definition_sha256",
           "created_at"
+        ]
+      },
+      "WorkflowHistoryVersion": {
+        "allOf": [
+          {"$ref": "#/components/schemas/WorkflowVersion"},
+          {"required": ["workflow_name_snapshot", "workflow_description_snapshot", "destination_id",
+                        "destination_name_snapshot", "destination_revision", "endpoint_snapshot"]}
         ]
       },
       "InventoryInput": {
@@ -2664,7 +2714,14 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
-          }
+          },
+          "workflow_name_snapshot": {"type": ["string", "null"]},
+          "version_no": {"type": "integer", "minimum": 1},
+          "last_event": {"type": ["string", "null"], "description": "Latest persisted request event topic on queue rows."},
+          "destination_id": {"type": "string", "format": "uuid"},
+          "destination_name_snapshot": {"type": ["string", "null"]},
+          "destination_revision": {"type": "integer", "minimum": 1},
+          "endpoint_snapshot": {"type": "string"}
         },
         "required": [
           "id",
@@ -2677,6 +2734,19 @@
           "submitted_by",
           "created_at",
           "updated_at"
+        ]
+      },
+      "RequestQueueItem": {
+        "allOf": [
+          {"$ref": "#/components/schemas/Request"},
+          {"required": ["workflow_name_snapshot", "version_no", "last_event"]}
+        ]
+      },
+      "RequestDetail": {
+        "allOf": [
+          {"$ref": "#/components/schemas/Request"},
+          {"required": ["workflow_name_snapshot", "version_no", "destination_id", "destination_name_snapshot",
+                        "destination_revision", "endpoint_snapshot"]}
         ]
       },
       "Step": {
@@ -2816,6 +2886,16 @@
           "payload_sha256",
           "workflow_version_id"
         ]
+      },
+      "DestinationChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 120},
+          "enabled": {"type": "boolean"},
+          "expected_revision": {"type": "integer", "minimum": 1, "maximum": 2147483647}
+        },
+        "required": ["name", "enabled", "expected_revision"]
       },
       "DestinationInput": {
         "type": "object",
