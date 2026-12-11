@@ -82,12 +82,17 @@ try {
   await decide(admin.context(), approvals[1]);
   await page.getByRole("link", { name: "Notifications (2 unread)" }).press("Enter");
   stage = "persist inbox read state";
-  await page.getByRole("list", { name: "Notification inbox" }).waitFor();
-  await page.getByRole("button", { name: "Mark read", exact: true }).first().press("Enter");
+  const inbox = page.getByRole("list", { name: "Notification inbox" });
+  const notification = inbox.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "View request" }).and(page.locator('a[href$="/' + requests[1] + '"]')),
+  });
+  await notification.getByRole("button", { name: "Mark read", exact: true }).press("Enter");
+  await notification.getByText("Read", { exact: true }).waitFor();
   await page.getByRole("link", { name: "Notifications (1 unread)" }).waitFor();
   await page.reload();
+  await notification.getByText("Read", { exact: true }).waitFor();
   await page.getByRole("link", { name: "Notifications (1 unread)" }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Mark read", exact: true }).count(), 1);
+  assert.equal(await inbox.getByRole("button", { name: "Mark read", exact: true }).count(), 1);
   await capture(page, "inbox");
 
   stage = "download current filtered queue";

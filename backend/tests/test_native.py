@@ -81,6 +81,17 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("RECEIVER_KEY_REQUIRED", diagnostic.getvalue())
 
+    def test_restore_check_rejects_missing_and_development_targets(self):
+        for settings, code in (
+            ({}, "RESTORE_DATABASE_REQUIRED"),
+            ({"OPSLEDGER_O10_RESTORE_DATABASE": "opsledger_dev"}, "RESTORE_DATABASE_INVALID"),
+        ):
+            diagnostic = io.StringIO()
+            with self.subTest(code=code), patch.dict("os.environ", settings, clear=True):
+                with contextlib.redirect_stderr(diagnostic):
+                    self.assertEqual(main(["restore-check"]), 1)
+            self.assertIn(code, diagnostic.getvalue())
+
     @patch("scripts.project.local_settings", return_value={})
     @patch("scripts.project.HTTPConnection")
     def test_smoke_does_not_treat_failed_readiness_as_success(self, connection, _settings):

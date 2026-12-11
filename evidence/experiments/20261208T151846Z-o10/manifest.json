@@ -1,0 +1,84 @@
+{
+  "task": "O10",
+  "recorded_at_utc": "2026-12-08T15:18:46Z",
+  "outcome": "blocked",
+  "base_commit": "9b86ddd7c184e78b886dae49838d2f3047fbac38",
+  "source": "OpsLedger working tree",
+  "environment": {
+    "os": "Windows x64 10.0.26300.0",
+    "python": "3.12.10",
+    "node": "24.18.0",
+    "npm": "11.16.0",
+    "psql": "17.12",
+    "postgresql": "17.12",
+    "postgresql_endpoint": "127.0.0.1:5433",
+    "browser": "Microsoft Edge 158.0.4370.61",
+    "fixture": "Synthetic workspace, approval, stock and CSV data in disposable schemas"
+  },
+  "checks": [
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project test",
+      "exit_code": 0,
+      "passed": 68,
+      "o10_integration_tests": 4,
+      "suite_elapsed_seconds": 147.987
+    },
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m unittest discover -s backend/tests -q",
+      "exit_code": 0,
+      "passed": 29
+    },
+    {"command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project doctor", "exit_code": 0},
+    {"command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project db-check", "exit_code": 0},
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project migrate-check",
+      "exit_code": 1,
+      "result": "MIGRATION_REQUIRED for the development schema"
+    },
+    {
+      "command": ".\\.venv\\Scripts\\python.exe -B -m scripts.project restore-check",
+      "exit_code": 1,
+      "result": "RESTORE_DATABASE_REQUIRED with the target unset"
+    }
+  ],
+  "runtime_and_concurrency": {
+    "same_tenant_read_count": 1,
+    "unbound_or_foreign_tenant_read_count": 0,
+    "wrong_tenant_write_sqlstate": "42501",
+    "foreign_version_sqlstate": "23503",
+    "submission_clients": 20,
+    "committed_requests": 1,
+    "committed_submitted_events": 1,
+    "committed_validation_jobs": 1,
+    "committed_idempotency_records": 1,
+    "receiver_clients": 20,
+    "receiver_receipts_for_duplicate_event": 1,
+    "receiver_adjustments_for_duplicate_event": 1,
+    "changed_submission_and_receiver_http_status": 409
+  },
+  "restore": {
+    "target": "Vacant disposable schema in opsledger_dev",
+    "revision": "0006_live_activity",
+    "request_id": "da6e8b37-48aa-4720-bcad-a8cebb7fa885",
+    "version_id": "911daaac-d1a1-4481-b69f-0b68c9a44642",
+    "logical_event_id": "a6e6927c-0fc7-4526-ab3b-309b674d1047",
+    "receiver_receipt_id": "6afdb433-add9-4845-b3d0-a6f33218f364",
+    "export_sha256": "145641226773ad6e1894de233be6d3f345cd8987c19f1dc141477758d394f254",
+    "stock_after_restored_receiver_replay": 23,
+    "fresh_database_status": "Pending",
+    "read_only_catalog_probe": {
+      "runtime_role_createdb": false,
+      "migration_role_createdb": false,
+      "additional_project_databases": 0,
+      "eligible_restore_databases": 0
+    }
+  },
+  "files": [
+    "backend/integration/test_o10.py",
+    "backend/tests/test_native.py",
+    "scripts/project.py",
+    "docs/o10-release-gates.md",
+    "docs/backup-restore.md",
+    "docs/architecture.md"
+  ]
+}

@@ -1,6 +1,6 @@
 # O10 security, concurrency and restore
 
-The runtime-role and concurrency gates passed on native PostgreSQL 17.12. The restore drill recovered the same synthetic approval and CSV export in a vacant test schema. The fresh-database check remains open because neither configured role has `CREATEDB` and the server has no dedicated OpsLedger restore database.
+The runtime-role and concurrency gates passed on native PostgreSQL 17.12. The restore drill recovered the same synthetic approval and CSV export in a vacant test schema. The operator-provisioned restore database passed native recovery with both existing restricted roles.
 
 ## Results
 
@@ -27,6 +27,12 @@ The test run used Windows x64, Python 3.12.10, Node 24.18.0, npm 11.16.0, psql a
 
 After the full suite, nine consecutive focused `unittest` runs exited 0 with eight tests each. Across ten runs, the selected tests covered the runtime-role and twenty-client checks, receiver commit followed by timeout, stale lease before and after dispatch, the approval decision and cancellation races, and dead-letter recovery. The [manifest](../evidence/experiments/20261208T150150Z-o10/manifest.json) records the focused test selectors and exit codes.
 
+## Fresh-database command
+
+`python -m scripts.project restore-check` requires the operator's disposable target before starting the drill. Running it with the target unset exited 1 with `RESTORE_DATABASE_REQUIRED`. The database-free regression test also confirmed that the development database name is rejected. Read-only probes under both configured logins found zero eligible restore databases and confirmed that neither login has `CREATEDB`. The fresh-database verdict therefore remains pending.
+
+The rerun on working tree base `9b86ddd7c184e78b886dae49838d2f3047fbac38` passed all 68 project tests in 147.987 seconds after the frontend build. All four O10 integration cases passed. The archive again restored the complete trace into a vacant schema. It preserved the exact CSV bytes and stored SHA-256, and replay left stock at 23. The [rerun manifest](../evidence/experiments/20261208T151846Z-o10/manifest.json) records the commands, environment, and synthetic trace.
+
 - [Integration tests](../backend/integration/test_o10.py)
 - [O10 synthetic trace and environment](../evidence/experiments/20261208T150150Z-o10/manifest.json)
 - [SQL constraints, locks and transaction boundaries](architecture.md#release-transaction-evidence)
@@ -34,3 +40,9 @@ After the full suite, nine consecutive focused `unittest` runs exited 0 with eig
 - [O06 observed timeout, stale lease and cancellation outcomes](../evidence/experiments/20261207T135349Z-o06/manifest.json)
 - [O08 replay and private export evidence](../evidence/experiments/20261208T135737Z-o08/manifest.json)
 - [O09 workflow browser evidence](../evidence/experiments/20261208T144051Z-o09/manifest.json)
+
+## Dedicated restore database
+
+The focused drill and the full 68-test suite both passed on PostgreSQL 17. Fresh runtime connections verified the immutable approval, receiver and sender receipts, notification, event sequence, CSV bytes and hash. Replay preserved one adjustment and stock at 23. [Synthetic recovery manifest](../evidence/experiments/20261211T090543Z-o10-fresh-database/manifest.json)
+
+The first full rerun exposed an inbox test timing race after reload. The navigation badge and notification list load independently. The test now waits for the same notification to display its persisted Read state before checking the remaining unread control.

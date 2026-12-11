@@ -6,7 +6,6 @@ from contextlib import contextmanager
 from hashlib import sha256
 import os
 from pathlib import Path
-import re
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import Barrier
@@ -28,7 +27,7 @@ from backend.app.workflow_values import bind_tenant, receiver_body
 from backend.integration.test_o04 import http_server
 from backend.integration.test_o07 import PublicationFixture
 from backend.integration.test_o08 import frame, response_for
-from scripts.project import configured_logins
+from scripts.project import configured_logins, restore_database
 
 
 class ReleaseFixture(PublicationFixture):
@@ -257,16 +256,16 @@ class BackupRestoreGate(ReleaseFixture, unittest.TestCase):
 
     @contextmanager
     def restore_target(self, login):
-        database = os.environ.get("OPSLEDGER_O10_RESTORE_DATABASE")
+        database = restore_database()
         source_engine = self.migration_db.engine
         schema = self.db.schema
         quote = source_engine.dialect.identifier_preparer.quote_identifier
         target = quote(schema)
         if database is not None:
-            self.assertRegex(database, r"\Aopsledger_o10_restore_[a-z0-9_]{1,32}\Z")
             engine = make_engine(login, database=database)
             try:
                 with engine.connect() as connection:
+                    connection.exec_driver_sql("SET TRANSACTION READ ONLY")
                     ready = run(connection, """
                         SELECT pg_get_userbyid(datdba) = current_user AND NOT EXISTS (
                             SELECT FROM pg_namespace n
@@ -369,6 +368,9 @@ class BackupRestoreGate(ReleaseFixture, unittest.TestCase):
                     self.assertEqual(self.receiver_call(self.tenant, receiver_body(detail)), (200, summary["response"]))
                     self.assertEqual(self.assert_committed(self.tenant, UUID(request_id), 23, 3), summary)
                     with self.tenant_sql() as connection:
+                        restored_digest = run(connection, "SELECT sha256 FROM stored_files WHERE id = :id",
+                                              id=UUID(export_id)).scalar_one()
+                        self.assertEqual(restored_digest, digest)
                         self.assertEqual(run(connection, "SELECT count(*) FROM ops_requests").scalar_one(), 1)
                         self.assertEqual(run(connection, "SELECT max(id) FROM tenant_events").scalar_one(), last_event)
                     self.mutate(editor, self.path + "/requests", body, 202)

@@ -171,6 +171,25 @@ def test():
     return int(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
 
 
+def restore_database(*, required=False):
+    database = os.environ.get("OPSLEDGER_O10_RESTORE_DATABASE")
+    if required and not database:
+        raise FoundationError(
+            "RESTORE_DATABASE_REQUIRED: set OPSLEDGER_O10_RESTORE_DATABASE to an empty disposable database"
+        )
+    if database is not None and not re.fullmatch(r"opsledger_o10_restore_[a-z0-9_]{1,32}", database):
+        raise FoundationError("RESTORE_DATABASE_INVALID: expected opsledger_o10_restore_<label>")
+    return database
+
+
+def restore_check():
+    restore_database(required=True)
+    from backend.integration.test_o10 import BackupRestoreGate
+
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(BackupRestoreGate)
+    return int(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
+
+
 def verify():
     backend_checks = [
         [sys.executable, "-m", "scripts.project", command]
@@ -222,7 +241,7 @@ def verify():
 COMMANDS = {
     "doctor": doctor, "db-check": db_check, "serve": serve, "smoke": smoke, "test": test, "verify": verify,
     "migrate": migrate_command, "migrate-check": lambda: migrate_command(check=True),
-    "seed": seed, "worker": worker, "receiver": receiver,
+    "seed": seed, "worker": worker, "receiver": receiver, "restore-check": restore_check,
 }
 
 
