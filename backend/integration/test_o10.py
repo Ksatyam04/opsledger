@@ -348,7 +348,7 @@ class BackupRestoreGate(ReleaseFixture, unittest.TestCase):
                     check_role_boundary(connection, self.db.schema, runtime_login.role)
                     self.assertEqual(run(connection, """
                         SELECT version_num FROM opsledger_alembic_version
-                    """).scalar_one(), "0006_live_activity")
+                    """).scalar_one(), "0007_request_event_lookup")
                 check_runtime_access(restored_db, runtime_login.role)
                 with (
                     http_server(app, restored_db) as api_port,

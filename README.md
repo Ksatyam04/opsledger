@@ -28,9 +28,9 @@ npm.cmd --prefix frontend run build
 .\.venv\Scripts\python.exe -m scripts.project serve
 ```
 
-Live updates, notifications, and CSV exports require migration `0006_live_activity`. The test command verifies fresh installation and upgrade from `0005_queue_history` in disposable schemas.
+Apply the current migrations through `0007_request_event_lookup` for the indexed request timeline, live updates and authorized exports. The test command verifies fresh installation and upgrade from `0005_queue_history` in disposable schemas.
 
-Set `OPSLEDGER_RECEIVER_KEY` privately to the same strong random value of at least 32 UTF-8 bytes in the worker and receiver process environments. Start each command in a separate terminal. The receiver listens on `127.0.0.1:8111` and authenticates the worker with HMAC. Keep the key stable while work using that version is pending.
+Set `OPSLEDGER_RECEIVER_KEY` privately to the same strong random value of at least 32 UTF-8 bytes in the worker and receiver process environments. Start each command in a separate terminal. The receiver listens on `127.0.0.1:8111` and authenticates the worker with HMAC. Keep the key stable while work using that version is pending. For overlapping key versions, see [receiver key rotation](docs/receiver-key-rotation.md). For overlapping key versions, see [receiver key rotation](docs/receiver-key-rotation.md).
 
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.project receiver

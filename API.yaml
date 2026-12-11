@@ -2943,7 +2943,8 @@
           "secret_ref": {
             "type": "string",
             "pattern": "^[A-Z][A-Z0-9_]{0,79}$"
-          }
+          },
+          "key_version": {"enum": ["v1", "v2"], "default": "v1"}
         },
         "required": [
           "name",
@@ -2970,7 +2971,8 @@
           },
           "revision": {
             "type": "integer"
-          }
+          },
+          "key_version": {"enum": ["v1", "v2"]}
         },
         "required": [
           "id",

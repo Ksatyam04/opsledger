@@ -1,11 +1,11 @@
-﻿import type { WorkspaceRole } from "./WorkspaceShell";
+import type { WorkspaceRole } from "./WorkspaceShell";
 import type { AdjustmentInput, AdjustmentLimits, InventoryChoice } from "../features/requests/AdjustmentForm";
 import type { RequestRow } from "../features/requests/RequestQueue";
 
 export type Membership = { tenant_id: string; tenant_name: string; user_id: string; role: WorkspaceRole; active: boolean };
 export type Identity = { user: { id: string; email: string }; memberships: Membership[] };
 export type Item = InventoryChoice & { id: string };
-export type Destination = { id: string; name: string; enabled: boolean; revision: number; endpoint_url: string };
+export type Destination = { id: string; name: string; enabled: boolean; revision: number; endpoint_url: string; key_version?: "v1" | "v2" };
 export type Definition = AdjustmentLimits & {
   contract_version: "inventory.adjustment.v1"; destination_id: string; two_person_approval: true;
 };

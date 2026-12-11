@@ -1,4 +1,4 @@
-﻿"""Tenant-scoped request submission, approval and persisted progress."""
+"""Tenant-scoped request submission, approval and persisted progress."""
 
 from datetime import datetime
 from typing import Annotated, Literal
@@ -118,8 +118,7 @@ def list_requests(
             FROM batch r {VERSION_JOIN}
             LEFT JOIN LATERAL (
                 SELECT topic FROM tenant_events
-                WHERE tenant_id = r.tenant_id AND payload ? 'request_id'
-                  AND payload->>'request_id' = CAST(r.id AS text)
+                WHERE tenant_id = r.tenant_id AND request_id_uuid = r.id
                 ORDER BY id DESC LIMIT 1
             ) recent ON true
             ORDER BY r.created_at {order}, r.id {order}

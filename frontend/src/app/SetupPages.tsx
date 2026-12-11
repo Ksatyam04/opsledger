@@ -1,4 +1,4 @@
-﻿import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { EmptyState, LoadPanel, type LoadState } from "../components/states";
 import { WorkflowDraftForm, type WorkflowDraft } from "../features/workflows/WorkflowDraftForm";
@@ -120,7 +120,7 @@ function DestinationEditor({ path, target, change, refresh }: {
       }}>
       <label className="field">Destination name<input name="name" required maxLength={120} defaultValue={target.name} /></label>
       <label><input type="checkbox" name="enabled" defaultChecked={target.enabled} /> Enabled for future publications</label>
-      <p>Published versions keep their saved destination.</p>
+      <p>Signing key {target.key_version ?? "v1"}. Published versions keep their saved destination.</p>
     </ActionForm>
   </details>;
 }
@@ -164,9 +164,12 @@ export function WorkflowPage({ path, root, owner, change, state, refresh }: {
           {items.map((target) => <DestinationEditor key={target.id + ":" + target.revision}
             path={path} target={target} change={change} refresh={refreshDestinations} />)}
           <ActionForm label="New delivery destination" button="Add local receiver" onSuccess={refreshDestinations}
-            apply={async (data) => { await change(path + "/destinations", "POST", { ...receiver, name: text(data, "name") }); }}>
+            apply={async (data) => { await change(path + "/destinations", "POST", { ...receiver, name: text(data, "name"), key_version: text(data, "key_version") }); }}>
             <label className="field">Destination name<input name="name" required maxLength={120}
               defaultValue={items.length === 0 ? receiver.name : ""} /></label>
+            <label className="field">Signing key version<select name="key_version" defaultValue="v1">
+              <option value="v1">v1</option><option value="v2">v2</option>
+            </select></label>
           </ActionForm>
         </section>
       </>;

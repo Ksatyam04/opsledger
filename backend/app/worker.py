@@ -1,4 +1,4 @@
-﻿"""Durable validate and delivery jobs guarded by PostgreSQL leases."""
+"""Durable validate and delivery jobs guarded by PostgreSQL leases."""
 
 from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
@@ -15,10 +15,10 @@ from backend.app.exports import JOB_KIND, ExportError, build_export, expire_expo
 from backend.app.import_jobs import publish_validation, validate_source
 from backend.app.imports import ImportFileError
 from backend.app.native import HOST
-from backend.app.receiver import signed_headers
+from backend.app.receiver import VersionedSigningKey, signed_headers
 from backend.app.transitions import transition_delivery, transition_request
 from backend.app.workflow_values import (
-    DESTINATION_TEMPLATE, KEY_VERSION, SECRET_REF, approval_state, bind_tenant, event, json_value,
+    DESTINATION_TEMPLATE, KEY_VERSION, KEY_VERSIONS, ROTATED_KEY_VERSION, SECRET_REF, approval_state, bind_tenant, event, json_value,
     payload_error, receiver_body, request_state, save_state,
 )
 
@@ -73,9 +73,10 @@ def send_adjustment(endpoint, key, tenant, event_id, body, *, timeout=5):
 
 
 class Worker:
-    def __init__(self, db, key, *, transport=send_adjustment):
+    def __init__(self, db, key, *, rotated_key=None, transport=send_adjustment):
         self.db = db
         self.key = key
+        self.signing_keys = {KEY_VERSION: key, ROTATED_KEY_VERSION: rotated_key}
         self.transport = transport
         self.worker_id = str(uuid4())
         self.next_export_cleanup = 0
@@ -304,10 +305,19 @@ class Worker:
                     or delivery["logical_event_id"] != state.logical_event_id
                     or not delivery["matches_version"]
                     or delivery["endpoint_snapshot"] != DESTINATION_TEMPLATE
-                    or delivery["secret_ref_snapshot"] != SECRET_REF or delivery["secret_version_snapshot"] != KEY_VERSION):
+                    or delivery["secret_ref_snapshot"] != SECRET_REF
+                    or delivery["secret_version_snapshot"] not in KEY_VERSIONS):
                 self.fail_request(connection, job, "DELIVERY_BINDING_INVALID")
                 self.finish(connection, job, "failed", "DELIVERY_BINDING_INVALID")
                 return None
+
+            version = delivery["secret_version_snapshot"]
+            key = self.signing_keys.get(version)
+            if key is None:
+                self.fail_request(connection, job, "SIGNING_KEY_UNAVAILABLE")
+                self.finish(connection, job, "failed", "SIGNING_KEY_UNAVAILABLE")
+                return None
+            signing = key if version == KEY_VERSION else VersionedSigningKey(version, key)
 
             if state.status == "queued":
                 state = transition_request(
@@ -326,13 +336,14 @@ class Worker:
                 FROM ops_delivery_attempts WHERE tenant_id = :tenant AND delivery_id = :delivery
                 RETURNING id
             """, tenant=tenant, delivery=delivery["id"], attempt=job["attempt_id"]).scalar_one()
-            return delivery["endpoint_snapshot"].format(tenant_id=tenant), state.logical_event_id, canonical_json(body), attempt
+            endpoint = delivery["endpoint_snapshot"].format(tenant_id=tenant)
+            return endpoint, state.logical_event_id, canonical_json(body), attempt, signing
 
     def deliver(self, job):
         prepared = self.prepare_delivery(job)
         if prepared:
-            endpoint, event_id, body, attempt = prepared
-            result = self.transport(endpoint, self.key, job["tenant_id"], event_id, body)
+            endpoint, event_id, body, attempt, signing = prepared
+            result = self.transport(endpoint, signing, job["tenant_id"], event_id, body)
             self.complete_delivery(job, attempt, result)
 
     def complete_delivery(self, job, attempt, result):

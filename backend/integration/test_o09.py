@@ -117,7 +117,7 @@ class ReportsGate(PublicationFixture, unittest.TestCase):
         request = self.submit(self.publish(), "Synthetic delivery with a held lease")
         self.approve(request, worker)
         job = worker.claim(self.tenant)
-        endpoint, event_id, body, attempt_id = worker.prepare_delivery(job)
+        endpoint, event_id, body, attempt_id, signing = worker.prepare_delivery(job)
         delivery = self.expect(self.viewer.call("GET", self.path + f"/requests/{request}/delivery"), 200)
         attempts = self.path + f"/deliveries/{delivery['id']}/attempts"
         active = self.expect(self.viewer.call("GET", attempts), 200)["items"][0]
@@ -130,7 +130,7 @@ class ReportsGate(PublicationFixture, unittest.TestCase):
         self.assertIsNone(report["delivery_failure_rate"])
         self.assertIsNone(report["delivery_p95_ms"])
 
-        result = worker.transport(endpoint, worker.key, self.tenant, event_id, body)
+        result = worker.transport(endpoint, signing, self.tenant, event_id, body)
         self.assertTrue(worker.complete_delivery(job, attempt_id, result))
         finished = self.expect(self.viewer.call("GET", attempts), 200)["items"][0]
         self.assertEqual(finished["id"], active["id"])
@@ -144,7 +144,7 @@ class ReportsGate(PublicationFixture, unittest.TestCase):
     def test_playwright_each_width_completes_the_four_journeys(self):
         fixtures = []
         editor_email = self.expect(self.editor.call("GET", "/me"), 200)["user"]["email"]
-        for width in (390, 768, 1440):
+        for width in (390, 768, 1440, 1920):
             tenant, path = self.workspace(self.owner)
             self.mutate(self.owner, path + "/memberships", {
                 "email": editor_email, "role": "editor",
@@ -183,16 +183,16 @@ class ReportsGate(PublicationFixture, unittest.TestCase):
                     input=json.dumps({"fixtures": fixtures, "origin": f"http://{HOST}:{self.api_port}",
                         "editor": self.editor.cookies["opsledger_session"],
                         "owner": self.owner.cookies["opsledger_session"]}),
-                    capture_output=True, encoding="utf-8", errors="replace", timeout=125)
+                    capture_output=True, encoding="utf-8", errors="replace", timeout=200)
             finally:
                 stop.set()
                 background.result(timeout=10)
         diagnostic = process.stderr.strip().splitlines()[:1]
         self.assertEqual(process.returncode, 0, "O09 browser: " + " ".join(diagnostic)[:230])
         browser_proof = json.loads(process.stdout)
-        self.assertEqual(browser_proof["widths"], [390, 768, 1440])
+        self.assertEqual(browser_proof["widths"], [390, 768, 1440, 1920])
         print("O09_BROWSER=" + json.dumps(browser_proof))
-        self.assertEqual(sorted(sent.values()), [3, 3, 3])
+        self.assertEqual(sorted(sent.values()), [3, 3, 3, 3])
         for fixture in fixtures:
             path = "/tenants/" + fixture["tenant"]
             result = self.report("24h", self.editor, path)

@@ -1,5 +1,6 @@
-﻿"""Loopback inventory receiver with an independent effect transaction."""
+"""Loopback inventory receiver with an independent effect transaction."""
 
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from hashlib import sha256
 from hmac import compare_digest, digest
@@ -16,7 +17,10 @@ from backend.app.access import Db, Problem, private_response, transaction_lock
 from backend.app.canonical import MAX_SAFE_INTEGER, canonical_json
 from backend.app.db import run
 from backend.app.native import FoundationError
-from backend.app.workflow_values import CONTRACT, KEY_VERSION, SECRET_REF, ReceiverInput, bind_tenant, json_value
+from backend.app.workflow_values import (
+    CONTRACT, KEY_VERSION, KEY_VERSIONS, ROTATED_KEY_VERSION, ROTATED_SECRET_REF,
+    SECRET_REF, ReceiverInput, bind_tenant, json_value,
+)
 
 
 app = FastAPI(title="OpsLedger inventory receiver", docs_url=None, redoc_url=None, openapi_url=None)
@@ -26,27 +30,46 @@ MAX_BODY = 16 * 1024
 TIMESTAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
-def receiver_key():
-    value = os.environ.get(SECRET_REF, "").encode("utf-8")
-    if len(value) < 32:
-        raise FoundationError("RECEIVER_KEY_REQUIRED: set OPSLEDGER_RECEIVER_KEY to a private value of at least 32 bytes")
-    return value
+@dataclass(frozen=True)
+class VersionedSigningKey:
+    version: str
+    secret: bytes = field(repr=False)
 
 
-def signature(key, tenant, timestamp, event_id, body):
-    tenant_key = digest(key, f"opsledger:{KEY_VERSION}:{tenant}".encode("ascii"), "sha256")
+def configured_receiver_keys():
+    keys = {}
+    for version, variable in ((KEY_VERSION, SECRET_REF), (ROTATED_KEY_VERSION, ROTATED_SECRET_REF)):
+        value = os.environ.get(variable, "").encode("utf-8")
+        if value:
+            if len(value) < 32:
+                raise FoundationError("RECEIVER_KEY_INVALID: use at least 32 private bytes per configured key")
+            keys[version] = value
+    if not keys:
+        raise FoundationError("RECEIVER_KEY_REQUIRED: configure a private receiver key")
+    if len(keys) == 2 and compare_digest(keys[KEY_VERSION], keys[ROTATED_KEY_VERSION]):
+        raise FoundationError("RECEIVER_KEY_INVALID: use different private values for the two key versions")
+    return keys
+
+
+def signature(key, tenant, timestamp, event_id, body, *, version=KEY_VERSION):
+    tenant_key = digest(key, f"opsledger:{version}:{tenant}".encode("ascii"), "sha256")
     prefix = f"{CONTRACT}\n{timestamp}\n{event_id}\n".encode("ascii")
     return digest(tenant_key, prefix + body, "sha256").hex()
 
 
 def signed_headers(key, tenant, event_id, body):
     timestamp = datetime.now(timezone.utc).strftime(TIMESTAMP)
-    return {
+    headers = {
         "Content-Type": "application/json",
         "X-Ops-Timestamp": timestamp,
         "X-Ops-Event-Id": str(event_id),
-        "X-Ops-Signature": signature(key, tenant, timestamp, event_id, body),
     }
+    version = KEY_VERSION
+    if isinstance(key, VersionedSigningKey):
+        version, key = key.version, key.secret
+        headers["X-Ops-Key-Version"] = version
+    headers["X-Ops-Signature"] = signature(key, tenant, timestamp, event_id, body, version=version)
+    return headers
 
 
 def verify(request, tenant, body):
@@ -64,7 +87,14 @@ def verify(request, tenant, body):
             or abs((datetime.now(timezone.utc) - signed_at).total_seconds()) > 300
             or not re.fullmatch(r"[0-9a-f]{64}", mac)):
         raise denied
-    if not compare_digest(mac, signature(receiver_key(), tenant, timestamp, event_id, body)):
+    versions = request.headers.getlist("x-ops-key-version")
+    if len(versions) > 1:
+        raise denied
+    version = versions[0] if versions else KEY_VERSION
+    if version not in KEY_VERSIONS:
+        raise denied
+    key = configured_receiver_keys().get(version)
+    if key is None or not compare_digest(mac, signature(key, tenant, timestamp, event_id, body, version=version)):
         raise denied
     return event_id
 

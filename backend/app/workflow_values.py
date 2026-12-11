@@ -1,4 +1,4 @@
-﻿"""Validated values and persistence helpers shared by the workflow stages."""
+"""Validated values and persistence helpers shared by the workflow stages."""
 
 from typing import Annotated, Literal
 from uuid import UUID
@@ -15,6 +15,10 @@ CONTRACT = "inventory.adjustment.v1"
 DESTINATION_TEMPLATE = "http://127.0.0.1:8111/receiver/v1/tenants/{tenant_id}/adjustments"
 SECRET_REF = "OPSLEDGER_RECEIVER_KEY"
 KEY_VERSION = "v1"
+ROTATED_KEY_VERSION = "v2"
+ROTATED_SECRET_REF = "OPSLEDGER_RECEIVER_KEY_V2"
+KEY_VERSIONS = (KEY_VERSION, ROTATED_KEY_VERSION)
+SigningVersion = Literal["v1", "v2"]
 WireUUID = Annotated[UUID, Field(strict=False)]
 Revision = Annotated[int, Field(ge=1, le=2_147_483_647)]
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]

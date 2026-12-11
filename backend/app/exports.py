@@ -138,8 +138,7 @@ def build_export(db, job):
                     r.workflow_version_id, v.version_no, v.workflow_name_snapshot, recent.topic AS last_event
                 FROM matching r {VERSION_JOIN}
                 LEFT JOIN LATERAL (
-                    SELECT topic FROM tenant_events WHERE tenant_id = r.tenant_id AND payload ? 'request_id'
-                      AND payload->>'request_id' = CAST(r.id AS text)
+                    SELECT topic FROM tenant_events WHERE tenant_id = r.tenant_id AND request_id_uuid = r.id
                     ORDER BY id DESC LIMIT 1
                 ) recent ON true
                 ORDER BY r.created_at DESC, r.id DESC

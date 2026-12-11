@@ -1,10 +1,11 @@
 # Latest local verification
 
-Recorded 2026-12-11T09:08:24+00:00 for O10.
+Recorded 2026-12-11T10:39:45+00:00 for O11.
 Task acceptance status complete.
 
 | Check | Exit code |
 |---|---:|
-| inbox-reload | 0 |
-| fresh-database-restore | 0 |
-| project-test | 0 |
+| http-benchmark | 0 |
+| release-smoke | 0 |
+| restore-after-index-migration | 0 |
+| queue-and-history | 0 |

@@ -100,9 +100,9 @@ def serve():
 def receiver():
     import uvicorn
 
-    from backend.app.receiver import RECEIVER_PORT, receiver_key
+    from backend.app.receiver import RECEIVER_PORT, configured_receiver_keys
 
-    receiver_key()
+    configured_receiver_keys()
     uvicorn.run("backend.app.receiver:app", host=HOST, port=RECEIVER_PORT, access_log=False, proxy_headers=False)
     return 0
 
@@ -111,11 +111,13 @@ def worker():
     from sqlalchemy.exc import SQLAlchemyError
 
     from backend.app.db import application_database
-    from backend.app.receiver import receiver_key
+    from backend.app.receiver import configured_receiver_keys
+    from backend.app.workflow_values import KEY_VERSION, ROTATED_KEY_VERSION
     from backend.app.worker import Worker
 
     try:
-        Worker(application_database(), receiver_key()).serve()
+        keys = configured_receiver_keys()
+        Worker(application_database(), keys.get(KEY_VERSION), rotated_key=keys.get(ROTATED_KEY_VERSION)).serve()
     except KeyboardInterrupt:
         return 0
     except SQLAlchemyError as error:
@@ -209,7 +211,7 @@ def verify():
     checks.extend(backend_checks)
     for command in checks:
         try:
-            exit_code = subprocess.run(command, cwd=ROOT, stdin=subprocess.DEVNULL, timeout=180).returncode
+            exit_code = subprocess.run(command, cwd=ROOT, stdin=subprocess.DEVNULL, timeout=300).returncode
         except (OSError, subprocess.TimeoutExpired):
             print(f"VERIFY_COMMAND_FAILED: {Path(command[0]).name} {command[-1]}", file=sys.stderr)
             exit_code = 1
@@ -223,14 +225,13 @@ def verify():
         artifact.parent.mkdir(parents=True, exist_ok=True)
         locks = ("backend/requirements.txt", "frontend/package-lock.json")
         artifact.write_text(json.dumps({
-            "gate": "O05",
+            "scope": "OpsLedger native and frontend verification",
             "recorded_at": now.isoformat(),
             "base_commit": commit,
             "python": sys.version.split()[0],
             "dependency_lock_sha256": {path: sha256((ROOT / path).read_bytes()).hexdigest() for path in locks},
             "checks": results,
             "artifact": artifact.relative_to(ROOT).as_posix(),
-            "pending_gates": ["recovery fault matrix", "SSE replay", "release evidence"],
         }, indent=2) + "\n", encoding="utf-8")
     except OSError:
         raise FoundationError("VERIFY_REPORT_FAILED: could not write the local verification manifest") from None

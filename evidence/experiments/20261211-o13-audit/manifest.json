@@ -1,0 +1,18 @@
+{
+  "scope": "Synthetic native approval, retry, acknowledgment, and audit",
+  "widths": [
+    390,
+    768,
+    1440,
+    1920
+  ],
+  "browser": "158.0.4370.61",
+  "full_test_count": 71,
+  "full_test_exit": 0,
+  "captures_sha256": {
+    "audit-390.png": "6e732bb38102ebfda3059a6f06b3b5e73f1c02a8ecc6a699eff7c414fe1dcce6",
+    "audit-768.png": "4599f8b7dc8ebf79a4ae0b2b368c283caf0f124a6d860827e569b7b100e275d0",
+    "audit-1440.png": "2d2b47f30790dda19d08ee599f9ab7dc8ef06eaa9cf5ad6e91e810e6dad9e958",
+    "audit-1920.png": "684280f9299db85652412ea54eabc53bb2d6a0f1ae9c1d84d643d0a5a9b69726"
+  }
+}

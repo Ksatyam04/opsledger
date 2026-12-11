@@ -17,7 +17,7 @@ const widths = [];
 let stage = "startup";
 
 async function newPage(session, width) {
-  const height = { 390: 844, 768: 1024, 1440: 900 }[width];
+  const height = { 390: 844, 768: 1024, 1440: 900, 1920: 1080 }[width];
   const page = await browser.newPage({ viewport: { width, height }, locale: "en-US" });
   await page.context().addCookies([{ name: "opsledger_session", value: session, url: origin, httpOnly: true }]);
   page.setDefaultTimeout(8_000);
@@ -196,14 +196,32 @@ try {
     }, previousEnd);
     assert.equal(await range.inputValue(), "24h");
     await inspect(requester, width, "reports");
-    if (capture && width === 1440) {
-      await requester.setViewportSize({ width: 1920, height: 1080 });
-      await inspect(requester, 1920, "reports");
+    stage = String(width) + " validate the persisted audit trail";
+    await navigateByKey(requester, "Activity");
+    const audit = requester.getByRole("list", { name: "Audit events" });
+    const requestPath = new URL(detail).pathname;
+    const rowsForRequest = audit.getByRole("listitem").filter({
+      has: requester.getByRole("link", { name: "View request" })
+        .and(requester.locator('a[href="' + requestPath + '"]')),
+    });
+    const events = ["request.submitted", "approval.approved", "delivery.retry_requested", "delivery.acknowledged"];
+    for (const name of events) {
+      await rowsForRequest.getByText(name, { exact: true }).waitFor();
     }
+    const labels = await rowsForRequest.locator("strong").allTextContents();
+    const order = events.map((name) => labels.indexOf(name));
+    assert.deepEqual(order, [...order].sort((left, right) => right - left), "newest audit events first");
+    await inspect(requester, width, "audit");
+    const acknowledged = rowsForRequest.filter({
+      has: requester.getByText("delivery.acknowledged", { exact: true }),
+    });
+    await tabTo(requester, acknowledged.getByRole("link", { name: "View request" }), "Enter");
+    assert.equal(requester.url(), detail);
+    await status(requester, "Succeeded").waitFor();
     widths.push(width);
     await Promise.all([requester.close(), approver.close()]);
   }
-  console.log(JSON.stringify({ widths, browser: browser.version(), accessibility: "WCAG 2 A/AA and 2.1 AA axe rule tags" }));
+  console.log(JSON.stringify({ widths, browser: browser.version(), audit: "persisted submission, approval, retry and acknowledgment", accessibility: "WCAG 2 A/AA and 2.1 AA axe rule tags" }));
 } catch (error) {
   // Keep browser diagnostics free of credentials, form values, and private URLs.
   const detail = error.code === "ERR_ASSERTION" ? error.message.split("\n")[0] : error.name;

@@ -200,8 +200,8 @@ class RecoveryGate(WorkflowFixture, unittest.TestCase):
                 old_attempt = None
                 if sent_before_expiry:
                     old_attempt = self.worker.prepare_delivery(old)
-                    endpoint, event_id, body, _ = old_attempt
-                    late_receipt = self.worker.transport(endpoint, self.worker.key, self.tenant, event_id, body)
+                    endpoint, event_id, body, _, signing = old_attempt
+                    late_receipt = self.worker.transport(endpoint, signing, self.tenant, event_id, body)
                     self.assertEqual(late_receipt.status, "acknowledged")
                 initial_units = 23 if sent_before_expiry else 20
                 self.assert_effect(request, initial_units + (3 if sent_before_expiry else 0), int(sent_before_expiry))
@@ -299,8 +299,8 @@ class RecoveryGate(WorkflowFixture, unittest.TestCase):
                 if dispatch_first:
                     self.expect(self.editor.call("POST", url + "/cancel", rev, key=token), 409, "INVALID_TRANSITION")
                     self.assert_effect(request, 20, 0)
-                    endpoint, event_id, body, attempt = prepared
-                    result = self.worker.transport(endpoint, self.worker.key, self.tenant, event_id, body)
+                    endpoint, event_id, body, attempt, signing = prepared
+                    result = self.worker.transport(endpoint, signing, self.tenant, event_id, body)
                     self.assertTrue(self.worker.complete_delivery(job, attempt, result))
                     current = self.request(url)
                     self.expect(self.editor.call("POST", url + "/cancel", {"expected_revision": current["revision"]},

@@ -1,4 +1,4 @@
-﻿"""Owner configuration and immutable inventory workflow publication."""
+"""Owner configuration and immutable inventory workflow publication."""
 
 from uuid import UUID
 
@@ -11,7 +11,7 @@ from backend.app.access import (
 from backend.app.canonical import canonical_sha256
 from backend.app.db import run
 from backend.app.workflow_values import (
-    CONTRACT, DESTINATION_TEMPLATE, KEY_VERSION, SECRET_REF, Definition, Name, Note, RevisionInput,
+    CONTRACT, DESTINATION_TEMPLATE, KEY_VERSION, KEY_VERSIONS, SECRET_REF, Definition, Name, Note, RevisionInput, SigningVersion,
     json_value, page, require_row,
 )
 
@@ -22,13 +22,14 @@ VERSION_FIELDS = (
     "id, workflow_id, version_no, definition, definition_sha256, created_at, workflow_name_snapshot, "
     "workflow_description_snapshot, destination_id, destination_name_snapshot, endpoint_snapshot, destination_revision"
 )
-DESTINATION_FIELDS = "id, name, endpoint_url, enabled, revision"
+DESTINATION_FIELDS = "id, name, endpoint_url, enabled, revision, secret_version AS key_version"
 
 
 class DestinationInput(StrictBody):
     name: Name
     endpoint_url: str
     secret_ref: str
+    key_version: SigningVersion = KEY_VERSION
 
 
 class DestinationChange(RevisionInput):
@@ -59,7 +60,7 @@ def destination(connection, tenant, destination_id, *, lock=False):
     """ + (" FOR SHARE" if lock else ""), tenant=tenant, destination=destination_id).mappings().one_or_none()
     if row is None:
         raise Problem(422, "DESTINATION_UNAVAILABLE", "Choose an enabled destination in this workspace.")
-    if row["endpoint_url"] != DESTINATION_TEMPLATE or row["secret_ref"] != SECRET_REF or row["secret_version"] != KEY_VERSION:
+    if row["endpoint_url"] != DESTINATION_TEMPLATE or row["secret_ref"] != SECRET_REF or row["secret_version"] not in KEY_VERSIONS:
         raise Problem(422, "DESTINATION_UNAVAILABLE", "Choose the configured local receiver.")
     return row
 
@@ -85,8 +86,8 @@ def create_destination(request: Request, tenant_id: UUID, data: DestinationInput
             if data.endpoint_url != DESTINATION_TEMPLATE or data.secret_ref != SECRET_REF:
                 raise Problem(422, "DESTINATION_UNAVAILABLE", "Use the configured local receiver and signing key reference.")
             row = run(connection, f"""
-                INSERT INTO ops_destinations (tenant_id, name, endpoint_url, secret_ref, created_by)
-                VALUES (:tenant, :name, :endpoint_url, :secret_ref, :actor)
+                INSERT INTO ops_destinations (tenant_id, name, endpoint_url, secret_ref, secret_version, created_by)
+                VALUES (:tenant, :name, :endpoint_url, :secret_ref, :key_version, :actor)
                 ON CONFLICT (tenant_id, name) DO NOTHING RETURNING {DESTINATION_FIELDS}
             """, tenant=tenant_id, actor=actor, **data.model_dump()).mappings().one_or_none()
             if row is None:
@@ -94,7 +95,9 @@ def create_destination(request: Request, tenant_id: UUID, data: DestinationInput
             audit(connection, tenant_id, actor, "destination.created", "destination", row["id"])
             return row
 
-        return idempotent(connection, request, tenant_id, actor, "destination.create", data.model_dump(), 201, apply)
+        # Preserve request hashes from releases where v1 was implicit.
+        material = data.model_dump(exclude={"key_version"}) if data.key_version == KEY_VERSION else data.model_dump()
+        return idempotent(connection, request, tenant_id, actor, "destination.create", material, 201, apply)
 
 
 @router.patch("/destinations/{destination_id}")
