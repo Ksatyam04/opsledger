@@ -2,6 +2,12 @@
 
 PostgreSQL operations ledger for approvals, audit trails, and reliable delivery.
 
+## Live demo
+
+[Open the interactive demo](https://ksatyam04.github.io/opsledger/) · [Read the demo source](docs/demo-app.mjs)
+
+Submit a synthetic inventory adjustment as the editor, switch to the owner to approve it, and recover the stored receipt after a simulated lost acknowledgment. Reload to inspect the browser-local balance and audit trail. The browser demo models roles and delivery recovery. The setup below runs the maintained API, PostgreSQL worker, and receiver.
+
 ## Run OpsLedger locally
 
 OpsLedger runs an inventory approval workflow over loopback. An editor submits a signed quantity change under a published workflow version. A different owner reviews the exact change and decides. A PostgreSQL worker sends approved requests to the local receiver, which commits the stock adjustment and a receipt in one transaction. Request detail refreshes from persisted state as progress arrives and shows the acknowledged stock count after reload.
